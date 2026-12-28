@@ -165,7 +165,7 @@ Core normalized tables designed for strict integrity and zero edge-case drift:
 
 ## 5. UI Visual Direction Reference
 
-- Initial visual direction concept saved at [docs/ui-concept.jpg](docs/ui-concept.jpg): warm alabaster canvas (`#F8F7F4`), deep asphalt charcoal ink (`#111318`), running-track vermilion primary accent (`#E8491D`), Doon Valley pine green (`#146C43`) for free community RSVPs, paired with authentic Dehradun morning photography and high-legibility editorial typography. Full dark-mode tokens and `DESIGN.md` will be established in Milestone 1 using the `impeccable` skill.
+- Refined visual direction concept saved at [docs/ui-concept.jpg](docs/ui-concept.jpg): crisp architectural off-white canvas (`#F8F9FA`), pure white (`#FFFFFF`) hairline-bordered cards (`#E5E7EB`), deep obsidian ink (`#0B0D12`), and a single sharp electric cobalt accent (`#2563EB`) with cool slate metadata (`#64748B`). Typography pairs a tight-tracked geometric grotesk display face with crisp humanist sans body copy and tabular monospace micro-labels for dates, distances, slot counts, and `₹` prices. Full dark-mode tokens and `DESIGN.md` will be established in Milestone 1 using the `impeccable` skill.
 
 ---
 
