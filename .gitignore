@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js & Cloudflare OpenNext build outputs
+.next/
+out/
+.open-next/
+.wrangler/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.dev.vars
+
+# Impeccable local-only config (keep .impeccable/config.json committed)
+.impeccable/config.local.json
+.impeccable/runtime/
+
+# Logs & OS files
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+.DS_Store
+*.tsbuildinfo
