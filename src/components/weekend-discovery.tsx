@@ -99,8 +99,12 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
             <figure className="m-0">
               <div className="overflow-hidden rounded-2xl border border-hairline bg-subtle">
                 <img
-                  src="/images/hero-dehradun-run.jpg"
+                  src="/images/hero-dehradun-run.webp"
                   alt="Dehradun runners jogging along a sunlit tree-lined morning road"
+                  width={800}
+                  height={450}
+                  fetchPriority="high"
+                  decoding="async"
                   className="aspect-[16/10] w-full object-cover"
                 />
               </div>
