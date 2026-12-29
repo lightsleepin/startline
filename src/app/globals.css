@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: oklch(0.984 0.002 247);
+  --bg-surface: oklch(1 0 0);
+  --bg-subtle: oklch(0.962 0.004 256);
+  --border-hairline: oklch(0.915 0.007 260);
+  --border-strong: oklch(0.840 0.010 260);
+
+  --ink-primary: oklch(0.160 0.012 264);
+  --ink-secondary: oklch(0.455 0.024 256);
+  --ink-inverse: oklch(0.985 0.002 247);
+
+  --accent: oklch(0.546 0.215 262.8);
+  --accent-hover: oklch(0.488 0.217 264.4);
+  --accent-tint: oklch(0.958 0.022 262);
+
+  --status-open: oklch(0.505 0.135 160);
+  --status-warn: oklch(0.560 0.160 55);
+  --status-danger: oklch(0.545 0.205 26);
+
+  --shadow-card: 0 1px 2px oklch(0.16 0.01 264 / 0.04), 0 4px 12px oklch(0.16 0.01 264 / 0.03);
+  --shadow-search: 0 2px 6px oklch(0.16 0.01 264 / 0.05), 0 10px 24px oklch(0.16 0.01 264 / 0.04);
+}
+
+.dark {
+  --bg-canvas: oklch(0.145 0.010 264);
+  --bg-surface: oklch(0.185 0.012 264);
+  --bg-subtle: oklch(0.225 0.014 264);
+  --border-hairline: oklch(0.285 0.015 264);
+  --border-strong: oklch(0.365 0.016 264);
+
+  --ink-primary: oklch(0.970 0.004 260);
+  --ink-secondary: oklch(0.735 0.015 260);
+  --ink-inverse: oklch(0.145 0.010 264);
+
+  --accent: oklch(0.665 0.190 260);
+  --accent-hover: oklch(0.725 0.175 260);
+  --accent-tint: oklch(0.245 0.045 262);
+
+  --status-open: oklch(0.700 0.140 160);
+  --status-warn: oklch(0.750 0.150 65);
+  --status-danger: oklch(0.680 0.185 26);
+
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.25), 0 6px 18px oklch(0 0 0 / 0.22);
+  --shadow-search: 0 4px 16px oklch(0 0 0 / 0.35);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hairline: var(--border-hairline);
+  --color-ink: var(--ink-primary);
+  --color-ink-muted: var(--ink-secondary);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-tint: var(--accent-tint);
+
+  --font-display: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+* {
+  border-color: var(--border-hairline);
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+}
+
+::selection {
+  background-color: var(--accent-tint);
+  color: var(--ink-primary);
+}
+
+input,
+textarea {
+  caret-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+.font-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
