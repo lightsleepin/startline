@@ -3,6 +3,7 @@ import { z } from "zod";
 import { eq, sql } from "drizzle-orm";
 import { getDb, waitlistEntries } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/turnstile";
 
 const WaitlistSchema = z.object({
   eventId: z.string().min(1),
@@ -13,6 +14,18 @@ const WaitlistSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const ip =
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "local";
+    const limit = await checkRateLimit({
+      key: `waitlist:ip:${ip}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json({ error: "Too many waitlist requests." }, { status: 429 });
+    }
     const body = await request.json();
     const parsed = WaitlistSchema.safeParse(body);
     if (!parsed.success) {

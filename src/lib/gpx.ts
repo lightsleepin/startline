@@ -31,11 +31,19 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+const MAX_GPX_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_GPX_POINTS = 20_000;
+
 /**
  * Pure zero-dependency GPX 1.1 XML parser (100% Cloudflare Workers & browser compatible).
+ * Enforces strict size and trackpoint limits to prevent CPU/memory exhaustion.
  */
 export function parseGpxXml(xml: string): ParsedGpxRoute {
-  const nameMatch = xml.match(/<name>([^<]+)<\/name>/i);
+  if (xml.length > MAX_GPX_BYTES) {
+    throw new Error("GPX file exceeds maximum allowed size of 2 MB.");
+  }
+
+  const nameMatch = xml.match(/<name>([^<]{1,160})<\/name>/i);
   const name = nameMatch?.[1]?.trim() ?? "Course Route";
 
   const trkptRegex =
@@ -44,6 +52,7 @@ export function parseGpxXml(xml: string): ParsedGpxRoute {
   const rawPoints: { lat: number; lon: number; ele: number }[] = [];
   let match: RegExpExecArray | null;
   while ((match = trkptRegex.exec(xml)) !== null) {
+    if (rawPoints.length >= MAX_GPX_POINTS) break;
     const lat = Number(match[1]);
     const lon = Number(match[2]);
     const eleMatch = match[3].match(/<ele>([^<]+)<\/ele>/i);

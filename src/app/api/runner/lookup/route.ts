@@ -3,12 +3,30 @@ import { eq } from "drizzle-orm";
 import { events, getDb, registrations } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
 import { maskEmail } from "@/lib/crypto";
+import { checkRateLimit } from "@/lib/turnstile";
 
 /**
  * Masked Registration ID lookup ("Lost your ticket?").
  * Returns ONLY event title and masked email (e.g. a***v@doon.in) to prevent PII scraping.
  */
 export async function GET(request: Request) {
+  const ip =
+    request.headers.get("cf-connecting-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "local";
+
+  const limit = await checkRateLimit({
+    key: `lookup:ip:${ip}`,
+    limit: 20,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many lookup attempts. Please wait 15 minutes." },
+      { status: 429 }
+    );
+  }
+
   const url = new URL(request.url);
   const code = url.searchParams.get("code")?.trim().toUpperCase();
   if (!code || code.length < 4) {

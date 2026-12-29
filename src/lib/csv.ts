@@ -113,6 +113,17 @@ export function parseParticipantCsv(csvText: string): CsvImportResult {
 }
 
 /**
+ * Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) when CSVs are opened in Excel/Sheets.
+ */
+export function sanitizeCsvCell(value: string): string {
+  const trimmed = value.trim();
+  if (/^[=+\-@\t\r]/.test(trimmed)) {
+    return `'${trimmed}`;
+  }
+  return trimmed;
+}
+
+/**
  * Generates N unique single-use sponsor/college voucher codes (e.g. "UPES-7HW4P2").
  */
 export function generateVoucherBatch(params: {

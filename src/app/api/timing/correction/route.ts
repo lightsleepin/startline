@@ -3,6 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { getDb, registrations, resultCorrections } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/turnstile";
 
 const CorrectionSchema = z.object({
   bibNumber: z.string().trim().min(1).max(30),
@@ -12,6 +13,18 @@ const CorrectionSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const ip =
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "local";
+    const limit = await checkRateLimit({
+      key: `correction:ip:${ip}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return NextResponse.json({ error: "Too many correction requests." }, { status: 429 });
+    }
     const body = await request.json();
     const parsed = CorrectionSchema.safeParse(body);
     if (!parsed.success) {
