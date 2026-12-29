@@ -177,6 +177,8 @@ Implemented in [`src/lib/state-machines/ui.ts`](./src/lib/state-machines/ui.ts).
   - **QR Scanner:** `manual` -> `camera_starting` -> `camera_active` | `camera_error`
 - **UX Upgrades:** Clear machine state pills for connectivity, scanner mode, and queue sync status; deterministic retry on `sync_error` without losing queued check-ins.
 
-#### 14. Admin & Organizer Action Flows (Documented Pattern)
-- **Components:** `src/app/dashboard/organizer/page.tsx`, `src/app/admin/page.tsx`, `src/app/privacy/page.tsx`
-- **Pattern:** Standard async action machine (`idle` -> `submitting` -> `succeeded` | `failed`) backed by the domain transition guards in Part A (`kycMachine`, `eventMachine`).
+#### 14. Admin, Organizer Studio & Privacy DPDPA Flows (`asyncActionReducer` & `erasureFlowReducer`)
+- **Components:** [`src/app/dashboard/organizer/page.tsx`](./src/app/dashboard/organizer/page.tsx), [`src/app/admin/page.tsx`](./src/app/admin/page.tsx), [`src/app/privacy/page.tsx`](./src/app/privacy/page.tsx)
+- **States:**
+  - Organizer Studio & Admin City Toggle (`asyncActionReducer`): `idle` -> `submitting` -> `succeeded` | `failed` (with `pendingKey` per-row locking and live status pill).
+  - Privacy DPDPA Erasure (`erasureFlowReducer`): `idle` -> `confirming` -> `submitting` -> `succeeded` | `failed` (two-step confirmation guard preventing accidental one-click account anonymization).
