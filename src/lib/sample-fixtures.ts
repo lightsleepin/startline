@@ -30,7 +30,7 @@ export const DEHRADUN_DEV_FIXTURES: DiscoveryEventCard[] = [
     scheduleMeta: "EVERY SUN · 6:00 AM",
     detailsMeta: "5K & 10K · Weekly Club Run",
     pricePaise: 0,
-    imageSrc: "/images/hero-dehradun-run.jpg",
+    imageSrc: "/images/hero-dehradun-run.webp",
     imageAlt: "Runners jogging along a sunlit tree-lined morning road in Dehradun",
   },
   {
@@ -46,7 +46,7 @@ export const DEHRADUN_DEV_FIXTURES: DiscoveryEventCard[] = [
     scheduleMeta: "SUN, JAN 24 · 5:30 AM",
     detailsMeta: "21.1K · 10K · 5K · Timed Race",
     pricePaise: 69900,
-    imageSrc: "/images/foothills-trail.jpg",
+    imageSrc: "/images/foothills-trail.webp",
     imageAlt: "Distance runners ascending a scenic foothill road above Dehradun valley",
   },
   {
@@ -62,7 +62,7 @@ export const DEHRADUN_DEV_FIXTURES: DiscoveryEventCard[] = [
     scheduleMeta: "SAT, JAN 16 · 7:00 AM",
     detailsMeta: "Doubles & Singles · Tournament",
     pricePaise: 40000,
-    imageSrc: "/images/pickleball-court.jpg",
+    imageSrc: "/images/pickleball-court.webp",
     imageAlt: "Four players competing in an outdoor pickleball doubles match in Dehradun",
     spotsLeft: 8,
   },
