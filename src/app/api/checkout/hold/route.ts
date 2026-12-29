@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { checkoutHolds, coupons, eventAddons, eventCategories, getDb, orders } from "@/db";
+import { checkoutHolds, coupons, eventAddons, eventCategories, events, getDb, orders } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
 import { getEventBySlug } from "@/lib/catalog";
 import { generateRegistrationCode, signQrPass } from "@/lib/crypto";
@@ -141,8 +141,31 @@ export async function POST(request: Request) {
       });
     }
 
-    // Production PostgreSQL atomic slot lock + server-computed add-ons & DB coupon validation
+    // Production PostgreSQL: verify event is published & open before locking capacity
     const db = getDb();
+    const [eventRow] = await db
+      .select({
+        id: events.id,
+        status: events.status,
+        registrationClosesAt: events.registrationClosesAt,
+      })
+      .from(events)
+      .where(eq(events.slug, eventSlug))
+      .limit(1);
+
+    if (!eventRow || eventRow.status !== "published") {
+      return NextResponse.json(
+        { error: "This event is not open for registration." },
+        { status: 403 }
+      );
+    }
+    if (eventRow.registrationClosesAt.getTime() <= Date.now()) {
+      return NextResponse.json(
+        { error: "Registration for this event has closed." },
+        { status: 409 }
+      );
+    }
+
     const locked = await db
       .update(eventCategories)
       .set({
@@ -151,6 +174,7 @@ export async function POST(request: Request) {
       .where(
         and(
           eq(eventCategories.id, categoryId),
+          eq(eventCategories.eventId, eventRow.id),
           eq(eventCategories.isArchived, false),
           sql`(${eventCategories.confirmedCount} + ${eventCategories.reservedCount} + ${quantity}) <= ${eventCategories.capacity}`
         )
@@ -188,32 +212,34 @@ export async function POST(request: Request) {
       serverAddonsPaise = dbAddons.reduce((sum, a) => sum + a.pricePaise, 0);
     }
 
-    // Server-side coupon validation from DB (zero hardcoded demo coupons in production)
+    // Atomic coupon redemption (prevents concurrent/sequential single-use voucher replay)
     let validCoupon: { id: string; discountType: "percent" | "flat_paise"; value: number } | null =
       null;
     if (couponCode) {
-      const [cRow] = await db
-        .select({
-          id: coupons.id,
-          discountType: coupons.discountType,
-          value: coupons.value,
-          validUntil: coupons.validUntil,
-          usedCount: coupons.usedCount,
-          maxUses: coupons.maxUses,
-        })
-        .from(coupons)
+      const [redeemed] = await db
+        .update(coupons)
+        .set({ usedCount: sql`${coupons.usedCount} + 1` })
         .where(
           and(
             eq(coupons.eventId, cat.eventId),
             eq(coupons.code, couponCode.toUpperCase()),
-            eq(coupons.isActive, true)
+            eq(coupons.isActive, true),
+            sql`${coupons.usedCount} < ${coupons.maxUses}`,
+            sql`(${coupons.validUntil} IS NULL OR ${coupons.validUntil} > NOW())`
           )
         )
-        .limit(1);
+        .returning({
+          id: coupons.id,
+          discountType: coupons.discountType,
+          value: coupons.value,
+        });
 
-      const notExpired = !cRow?.validUntil || cRow.validUntil.getTime() > Date.now();
-      if (cRow && notExpired && cRow.usedCount < cRow.maxUses) {
-        validCoupon = { id: cRow.id, discountType: cRow.discountType, value: cRow.value };
+      if (redeemed) {
+        validCoupon = {
+          id: redeemed.id,
+          discountType: redeemed.discountType,
+          value: redeemed.value,
+        };
       }
     }
 

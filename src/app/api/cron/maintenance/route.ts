@@ -31,18 +31,30 @@ export async function POST(request: Request) {
       UPDATE checkout_holds
       SET status = 'expired'
       WHERE status = 'active' AND expires_at < NOW()
-      RETURNING category_id, quantity
+      RETURNING category_id, quantity, coupon_id
     ),
     agg AS (
       SELECT category_id, SUM(quantity)::int AS qty
       FROM expired
       GROUP BY category_id
     ),
-    upd AS (
+    upd_cat AS (
       UPDATE event_categories ec
       SET reserved_count = GREATEST(0, ec.reserved_count - agg.qty)
       FROM agg
       WHERE ec.id = agg.category_id
+    ),
+    coupon_agg AS (
+      SELECT coupon_id, COUNT(*)::int AS cnt
+      FROM expired
+      WHERE coupon_id IS NOT NULL
+      GROUP BY coupon_id
+    ),
+    upd_coupons AS (
+      UPDATE coupons c
+      SET used_count = GREATEST(0, c.used_count - coupon_agg.cnt)
+      FROM coupon_agg
+      WHERE c.id = coupon_agg.coupon_id
     )
     SELECT COUNT(*)::int AS released_holds FROM expired
   `);

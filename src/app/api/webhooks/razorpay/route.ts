@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     event?: string;
     payload?: {
       payment?: {
-        entity?: { id?: string; order_id?: string; amount?: number };
+        entity?: { id?: string; order_id?: string; amount?: number; currency?: string };
       };
     };
   };
@@ -77,10 +77,19 @@ export async function POST(request: Request) {
         .limit(1);
 
       if (order && order.status !== "paid") {
+        if (payment.currency && payment.currency.toUpperCase() !== "INR") {
+          throw new Error(`Currency mismatch: expected INR, got ${payment.currency}`);
+        }
+        if (payment.amount !== order.totalPaise) {
+          throw new Error(
+            `Amount mismatch for order ${order.id}: expected ${order.totalPaise} paise, captured ${payment.amount ?? "null"} paise`
+          );
+        }
+
         if (order.status === "capacity_exceeded_refund_pending") {
           await initiateRazorpayRefund({
             paymentId: payment.id,
-            amountPaise: payment.amount ?? order.totalPaise,
+            amountPaise: payment.amount,
             notes: { reason: "capacity_exceeded_post_capture" },
           });
         } else {
