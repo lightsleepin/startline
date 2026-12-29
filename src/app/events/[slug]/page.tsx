@@ -213,6 +213,15 @@ export default async function EventDetailPage(props: {
               View Live Results &amp; Leaderboard
             </Link>
 
+            {(event.sportCategory === "Pickleball" || event.sportCategory === "Badminton") && (
+              <Link
+                href={`/events/${event.slug}/brackets`}
+                className="mt-2.5 inline-flex h-10 w-full items-center justify-center rounded-lg border border-hairline bg-canvas px-4 text-sm font-medium text-accent hover:bg-subtle"
+              >
+                View Live Tournament Draw
+              </Link>
+            )}
+
             <div className="mt-6 space-y-3 border-t border-hairline pt-5 text-xs text-ink-muted">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--status-open)]" strokeWidth={1.75} />
