@@ -205,6 +205,10 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
                   <img
                     src={event.imageSrc}
                     alt={event.imageAlt}
+                    width={800}
+                    height={450}
+                    loading="lazy"
+                    decoding="async"
                     className="aspect-[16/10] w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                   />
                 </div>

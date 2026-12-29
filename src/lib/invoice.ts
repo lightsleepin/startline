@@ -155,5 +155,5 @@ export async function generateGstInvoicePdf(input: GstInvoiceInput): Promise<Uin
     color: slate,
   });
 
-  return pdfDoc.save();
+  return pdfDoc.save({ useObjectStreams: true });
 }
