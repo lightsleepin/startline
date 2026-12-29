@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Download, QrCode, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarPlus, Download, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { QrCodeSvg } from "@/components/qr-code-svg";
+import { buildIcsContent } from "@/lib/calendar";
 
 export default function RunnerHubPage() {
   const [regCode, setRegCode] = useState("SL-7HW4P2");
@@ -137,14 +139,21 @@ export default function RunnerHubPage() {
       {lookupResult && unlocked && (
         <div className="mt-6 grid gap-6 md:grid-cols-12">
           <div className="space-y-5 rounded-2xl border border-hairline bg-surface p-6 md:col-span-7">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
               <div>
                 <p className="font-data text-xs text-[var(--status-open)]">CONFIRMED · HMAC VERIFIED</p>
                 <h2 className="mt-1 font-display text-xl font-bold text-ink">
                   {lookupResult.eventTitle}
                 </h2>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Show this QR code at the Dehradun BIB Expo for instant offline check-in.
+                </p>
               </div>
-              <QrCode className="h-10 w-10 text-ink" strokeWidth={1.5} />
+              <QrCodeSvg
+                value={`STARTLINE:${lookupResult.registrationCode}:dev-foothills-half`}
+                size={120}
+                label={`QR Race Pass ${lookupResult.registrationCode}`}
+              />
             </div>
 
             <dl className="grid grid-cols-2 gap-4 rounded-xl border border-hairline bg-canvas p-4 font-data text-xs">
@@ -166,7 +175,7 @@ export default function RunnerHubPage() {
               </div>
             </dl>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2.5">
               <a
                 href="/api/certificates/verify-dehradun-1042/pdf"
                 target="_blank"
@@ -174,13 +183,37 @@ export default function RunnerHubPage() {
                 className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover"
               >
                 <Download className="h-4 w-4" strokeWidth={1.75} />
-                <span>Download E-Certificate (PDF)</span>
+                <span>E-Certificate (PDF)</span>
               </a>
+              <button
+                type="button"
+                onClick={() => {
+                  const ics = buildIcsContent({
+                    uid: lookupResult.registrationCode,
+                    title: lookupResult.eventTitle,
+                    description: `Startline Pass ${lookupResult.registrationCode} · BIB 21-1042`,
+                    location: "Malsi Foothills Start Arena, Dehradun, Uttarakhand",
+                    startAt: new Date("2027-01-24T00:00:00.000Z"),
+                    durationMinutes: 180,
+                  });
+                  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `startline-${lookupResult.registrationCode}.ics`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3.5 text-sm font-medium text-ink hover:bg-subtle"
+              >
+                <CalendarPlus className="h-4 w-4 text-accent" strokeWidth={1.75} />
+                <span>Add to Calendar (.ics)</span>
+              </button>
               <Link
                 href="/cert/verify-dehradun-1042"
-                className="inline-flex h-10 items-center rounded-lg border border-hairline bg-canvas px-4 text-sm font-medium text-ink hover:bg-subtle"
+                className="inline-flex h-10 items-center rounded-lg border border-hairline bg-canvas px-3.5 text-sm font-medium text-ink hover:bg-subtle"
               >
-                Public Verify Page
+                Verify Page
               </Link>
             </div>
           </div>

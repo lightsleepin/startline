@@ -1,7 +1,17 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, CloudUpload, QrCode, Wifi, WifiOff } from "lucide-react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  CloudUpload,
+  QrCode,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
+import { parseScannedQrCode } from "@/lib/calendar";
 
 interface ManifestParticipant {
   registrationCode: string;
@@ -40,6 +50,10 @@ const INITIAL_MANIFEST: ManifestParticipant[] = [
   },
 ];
 
+interface BarcodeDetectorLike {
+  detect: (source: HTMLVideoElement) => Promise<{ rawValue?: string }[]>;
+}
+
 export default function OfflineExpoCheckInPage(props: {
   params: Promise<{ eventId: string }>;
 }) {
@@ -49,10 +63,15 @@ export default function OfflineExpoCheckInPage(props: {
   const [manifest, setManifest] = useState<ManifestParticipant[]>(INITIAL_MANIFEST);
   const [scanInput, setScanInput] = useState("");
   const [online, setOnline] = useState(true);
+  const [cameraActive, setCameraActive] = useState(false);
   const [pendingQueue, setPendingQueue] = useState<
     { registrationCode: string; scannedAtIso: string }[]
   >([]);
   const [banner, setBanner] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     setOnline(navigator.onLine);
@@ -74,48 +93,125 @@ export default function OfflineExpoCheckInPage(props: {
     };
   }, [storageKey]);
 
-  function persistManifest(next: ManifestParticipant[]) {
-    setManifest(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
+  const stopCamera = useCallback(() => {
+    if (rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
-  }
-
-  function handleCheckIn(codeRaw: string) {
-    const code = codeRaw.trim().toUpperCase();
-    if (!code) return;
-
-    const target = manifest.find(
-      (p) => p.registrationCode === code || p.bibNumber === code
-    );
-    if (!target) {
-      setBanner({ tone: "warn", text: `No participant found for "${code}".` });
-      return;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     }
+    setCameraActive(false);
+  }, []);
 
-    if (target.checkedInAt) {
+  useEffect(() => stopCamera, [stopCamera]);
+
+  const handleCheckIn = useCallback(
+    (codeRaw: string) => {
+      const code = parseScannedQrCode(codeRaw);
+      if (!code) return;
+
+      setManifest((prev) => {
+        const target = prev.find((p) => p.registrationCode === code || p.bibNumber === code);
+        if (!target) {
+          setBanner({ tone: "warn", text: `No participant found for "${code}".` });
+          return prev;
+        }
+        if (target.checkedInAt) {
+          setBanner({
+            tone: "warn",
+            text: `Duplicate scan blocked: ${target.name} (${target.bibNumber}) already checked in at ${target.checkedInAt}.`,
+          });
+          return prev;
+        }
+
+        const nowIso = new Date().toISOString();
+        const updated = prev.map((p) =>
+          p.registrationCode === target.registrationCode ? { ...p, checkedInAt: nowIso } : p
+        );
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(updated));
+        } catch {
+          // Ignore quota errors
+        }
+        setPendingQueue((q) => [...q, { registrationCode: target.registrationCode, scannedAtIso: nowIso }]);
+        setBanner({
+          tone: "ok",
+          text: `Checked in ${target.name} · Hand over BIB #${target.bibNumber} + Size ${target.tshirtSize}${
+            target.addons.length ? ` + ${target.addons.join(", ")}` : ""
+          }.`,
+        });
+        setScanInput("");
+        return updated;
+      });
+    },
+    [storageKey]
+  );
+
+  async function startCameraScanner() {
+    setBanner(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
       setBanner({
         tone: "warn",
-        text: `Duplicate scan blocked: ${target.name} (${target.bibNumber}) already checked in at ${target.checkedInAt}.`,
+        text: "Camera API unavailable on this browser. Use the manual QR/BIB input below.",
       });
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const updated = manifest.map((p) =>
-      p.registrationCode === target.registrationCode ? { ...p, checkedInAt: nowIso } : p
-    );
-    persistManifest(updated);
-    setPendingQueue((prev) => [...prev, { registrationCode: target.registrationCode, scannedAtIso: nowIso }]);
-    setBanner({
-      tone: "ok",
-      text: `Checked in ${target.name} · Hand over BIB #${target.bibNumber} + Size ${target.tshirtSize}${
-        target.addons.length ? ` + ${target.addons.join(", ")}` : ""
-      }.`,
-    });
-    setScanInput("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraActive(true);
+
+      requestAnimationFrame(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        video.play().catch(() => {});
+
+        const DetectorCtor = (
+          window as unknown as {
+            BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike;
+          }
+        ).BarcodeDetector;
+
+        if (!DetectorCtor) {
+          setBanner({
+            tone: "warn",
+            text: "Camera active, but native BarcodeDetector is unsupported in this browser. Enter Registration Code or BIB below.",
+          });
+          return;
+        }
+
+        const detector = new DetectorCtor({ formats: ["qr_code"] });
+        let lastDetected = "";
+
+        const scanLoop = async () => {
+          if (!videoRef.current || !streamRef.current) return;
+          try {
+            const barcodes = await detector.detect(videoRef.current);
+            const raw = barcodes[0]?.rawValue;
+            if (raw && raw !== lastDetected) {
+              lastDetected = raw;
+              handleCheckIn(raw);
+            }
+          } catch {
+            // Frame not ready yet
+          }
+          rafRef.current = requestAnimationFrame(scanLoop);
+        };
+        rafRef.current = requestAnimationFrame(scanLoop);
+      });
+    } catch {
+      setBanner({
+        tone: "warn",
+        text: "Camera permission denied. Enter Registration Code or BIB manually below.",
+      });
+    }
   }
 
   async function handleSyncQueue() {
@@ -135,7 +231,10 @@ export default function OfflineExpoCheckInPage(props: {
         setBanner({ tone: "ok", text: `Synced ${count} check-in(s) to Startline server.` });
       }
     } catch {
-      setBanner({ tone: "warn", text: "Offline — scans stay safely queued locally until signal returns." });
+      setBanner({
+        tone: "warn",
+        text: "Offline — scans stay safely queued locally until signal returns.",
+      });
     }
   }
 
@@ -147,11 +246,29 @@ export default function OfflineExpoCheckInPage(props: {
             BIB Expo &amp; Club Check-In Scanner
           </h1>
           <p className="mt-1 font-data text-xs text-ink-muted">
-            OFFLINE-FIRST PWA · EVENT {eventId.toUpperCase()}
+            OFFLINE-FIRST PWA · LIVE CAMERA + MANUAL FALLBACK · {eventId.toUpperCase()}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={cameraActive ? stopCamera : startCameraScanner}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 font-data text-xs font-medium text-ink hover:bg-subtle"
+          >
+            {cameraActive ? (
+              <>
+                <CameraOff className="h-3.5 w-3.5 text-[var(--status-danger)]" strokeWidth={2} />
+                <span>STOP CAMERA</span>
+              </>
+            ) : (
+              <>
+                <Camera className="h-3.5 w-3.5 text-accent" strokeWidth={2} />
+                <span>LIVE QR CAMERA</span>
+              </>
+            )}
+          </button>
+
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 py-1.5 font-data text-xs text-ink">
             {online ? (
               <>
@@ -161,10 +278,11 @@ export default function OfflineExpoCheckInPage(props: {
             ) : (
               <>
                 <WifiOff className="h-3.5 w-3.5 text-[var(--status-warn)]" strokeWidth={2} />
-                <span>OFFLINE MODE</span>
+                <span>OFFLINE</span>
               </>
             )}
           </span>
+
           {pendingQueue.length > 0 && (
             <button
               type="button"
@@ -177,6 +295,17 @@ export default function OfflineExpoCheckInPage(props: {
           )}
         </div>
       </div>
+
+      {cameraActive && (
+        <div className="mt-5 overflow-hidden rounded-2xl border border-hairline bg-ink">
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className="aspect-video w-full object-cover"
+          />
+        </div>
+      )}
 
       <form
         onSubmit={(e) => {
