@@ -81,10 +81,13 @@ export default async function EventDetailPage(props: {
               <MapPin className="h-4 w-4 text-accent" strokeWidth={1.75} />
               <span>{event.venueName}</span>
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <Link
+              href={`/o/${event.organizerSlug}`}
+              className="inline-flex items-center gap-1.5 hover:text-accent"
+            >
               <CheckCircle2 className="h-4 w-4 text-[var(--status-open)]" strokeWidth={1.75} />
               <span>{event.organizerName} (Verified)</span>
-            </span>
+            </Link>
           </div>
 
           <section className="mt-8 border-t border-hairline pt-7">
