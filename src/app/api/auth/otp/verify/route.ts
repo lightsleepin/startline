@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { getDb, otpTokens, users } from "@/db";
-import { createSessionCookie, isDbConfigured } from "@/lib/auth";
+import { createSessionCookie, devOtpStore, isDbConfigured } from "@/lib/auth";
 import { sha256Hex, timingSafeEqualStr } from "@/lib/crypto";
 
 const VerifyOtpSchema = z.object({
@@ -15,6 +15,13 @@ const VerifyOtpSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (!isDbConfigured() && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Authentication database is not configured." },
+        { status: 503 }
+      );
+    }
+
     const body = await request.json();
     const parsed = VerifyOtpSchema.safeParse(body);
     if (!parsed.success) {
@@ -30,9 +37,29 @@ export async function POST(request: Request) {
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
       undefined;
     const ua = request.headers.get("user-agent") ?? undefined;
+    const providedHash = await sha256Hex(code);
 
     if (!isDbConfigured()) {
-      // Dev mode without Neon DB: issue session cookie directly for local UI verification
+      // Strictly verify hashed OTP even in local dev mode (never accept arbitrary 6-digit codes)
+      const key = `${email}:${purpose}`;
+      const record = devOtpStore.get(key);
+      if (!record || record.expiresAt <= Date.now()) {
+        return NextResponse.json(
+          { error: "Verification code expired or not found. Please request a new code." },
+          { status: 401 }
+        );
+      }
+      if (record.attempts >= 5) {
+        return NextResponse.json(
+          { error: "Too many incorrect attempts. Please request a fresh code." },
+          { status: 429 }
+        );
+      }
+      if (!timingSafeEqualStr(record.codeHash, providedHash)) {
+        record.attempts += 1;
+        return NextResponse.json({ error: "Incorrect verification code." }, { status: 401 });
+      }
+      devOtpStore.delete(key);
       await createSessionCookie("dev-user", ip, ua);
       return NextResponse.json({
         ok: true,
@@ -69,7 +96,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const providedHash = await sha256Hex(code);
     if (!timingSafeEqualStr(tokenRow.codeHash, providedHash)) {
       await db
         .update(otpTokens)

@@ -6,6 +6,12 @@ import { sha256Hex } from "./crypto";
 export const SESSION_COOKIE_NAME = "startline_session";
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 
+// Local non-production fallback OTP store (never used in production)
+export const devOtpStore = new Map<
+  string,
+  { codeHash: string; expiresAt: number; attempts: number }
+>();
+
 export function isDbConfigured(): boolean {
   const url = process.env.DATABASE_URL;
   return Boolean(url && !url.includes("ep-example"));

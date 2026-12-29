@@ -3,6 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { auditLogs, cities, getDb, organizers } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
+import { encryptAesGcm } from "@/lib/crypto";
 
 const KycSubmitSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -57,12 +58,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Selected city is not available." }, { status: 400 });
     }
 
-    // Store bank + PAN details serialized (encrypt with KMS/Workers secret in production)
-    const serializedBank = JSON.stringify({
-      pan: parsed.data.panNumber,
-      accountLast4: parsed.data.bankAccountNumber.slice(-4),
-      ifsc: parsed.data.bankIfsc,
-    });
+    const encryptionSecret = process.env.DATA_ENCRYPTION_KEY ?? process.env.SESSION_SECRET;
+    if (!encryptionSecret || encryptionSecret.includes("replace-with")) {
+      return NextResponse.json(
+        { error: "Server encryption key is not configured." },
+        { status: 503 }
+      );
+    }
+
+    const serializedBank = await encryptAesGcm(
+      JSON.stringify({
+        pan: parsed.data.panNumber,
+        accountLast4: parsed.data.bankAccountNumber.slice(-4),
+        ifsc: parsed.data.bankIfsc,
+      }),
+      encryptionSecret
+    );
 
     const [org] = await db
       .insert(organizers)

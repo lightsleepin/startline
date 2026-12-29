@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb, otpTokens } from "@/db";
-import { generateOtpCode, isDbConfigured } from "@/lib/auth";
+import { devOtpStore, generateOtpCode, isDbConfigured } from "@/lib/auth";
 import { sha256Hex } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
 import { checkRateLimit, verifyTurnstileToken } from "@/lib/turnstile";
@@ -14,6 +15,13 @@ const RequestOtpSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (!isDbConfigured() && process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Authentication database is not configured." },
+        { status: 503 }
+      );
+    }
+
     const body = await request.json();
     const parsed = RequestOtpSchema.safeParse(body);
     if (!parsed.success) {
@@ -33,7 +41,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: turnstile.error }, { status: 403 });
     }
 
-    // Strict KV/edge rate limits: max 3 OTPs / 15 min per email, max 10 / 15 min per IP
     const emailLimit = await checkRateLimit({
       key: `otp:email:${parsed.data.email}`,
       limit: 3,
@@ -60,15 +67,33 @@ export async function POST(request: Request) {
 
     const code = generateOtpCode();
     const codeHash = await sha256Hex(code);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
     if (isDbConfigured()) {
       const db = getDb();
+      // Invalidate any prior unused OTPs for this identifier & purpose
+      await db
+        .update(otpTokens)
+        .set({ consumedAt: new Date() })
+        .where(
+          and(
+            eq(otpTokens.identifier, parsed.data.email),
+            eq(otpTokens.purpose, parsed.data.purpose),
+            isNull(otpTokens.consumedAt)
+          )
+        );
+
       await db.insert(otpTokens).values({
         identifier: parsed.data.email,
         codeHash,
         purpose: parsed.data.purpose,
         expiresAt,
+      });
+    } else {
+      devOtpStore.set(`${parsed.data.email}:${parsed.data.purpose}`, {
+        codeHash,
+        expiresAt: expiresAt.getTime(),
+        attempts: 0,
       });
     }
 
@@ -82,7 +107,6 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       expiresInSeconds: 300,
-      // Expose code only in non-production local mode when Resend is not configured
       devPreviewCode:
         process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY ? code : undefined,
     });
