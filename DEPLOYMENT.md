@@ -43,6 +43,7 @@ Uncomment `hyperdrive`, `r2_buckets`, and `kv_namespaces` in `wrangler.jsonc` wi
 ```bash
 npx wrangler secret put DATABASE_URL
 npx wrangler secret put SESSION_SECRET
+npx wrangler secret put DATA_ENCRYPTION_KEY
 npx wrangler secret put QR_HMAC_SECRET
 npx wrangler secret put RAZORPAY_KEY_ID
 npx wrangler secret put RAZORPAY_KEY_SECRET
@@ -55,6 +56,7 @@ npx wrangler secret put CRON_SECRET
 Build and deploy via `@opennextjs/cloudflare`:
 
 ```bash
+npm run deploy:check
 npm run cf:build
 npm run cf:deploy
 ```
@@ -63,7 +65,13 @@ npm run cf:deploy
 
 ## 4. Verify Production Readiness
 
-- **Unit Tests:** `npm test` (validates pricing/GST, IST streaks, Web Crypto HMAC QR + Razorpay webhooks, rate limits, KYC gate, Townscript CSV import, timing ranks, and `pdf-lib` PDF generation).
-- **Typecheck & Build:** `npm run typecheck && npm run build`.
-- **Cron Hold Expiry:** `wrangler.jsonc` triggers every 2 minutes to call `/api/cron/maintenance` and release abandoned 10-minute checkout holds.
+Run the complete local release gate before pushing or deploying:
+
+```bash
+npm run typecheck && npm test && npm run build && npm run nbr:check:ci && npm run deploy:check
+```
+
+- **Unit & E2E Tests:** `npm test` (8 suites, 46 tests — pricing/GST, IST streaks, Web Crypto HMAC QR + Razorpay webhooks, AES-256-GCM KYC encryption, Edge CSRF/size middleware, all 14 state machines, NBR guardrails, and E2E API route flows).
+- **Wire-Byte Budgets:** `npm run nbr:check:ci` enforces image budgets, Drizzle column projections, client DB isolation, and First Load JS caps.
+- **Cron Hold Expiry:** `wrangler.jsonc` triggers every 2 minutes to call `/api/cron/maintenance` (with `CRON_SECRET`) to release abandoned 10-minute checkout holds and restore `coupons.used_count`.
 - **Scaling Beyond Dehradun:** Visit `/admin` and toggle any seeded Indian city (`Mussoorie`, `Rishikesh`, `Chandigarh`, `Delhi NCR`, `Bengaluru`, `Mumbai`, `Pune`) to `LIVE` with zero code changes.

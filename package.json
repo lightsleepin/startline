@@ -18,7 +18,8 @@
     "cf:preview": "opennextjs-cloudflare preview",
     "cf:deploy": "opennextjs-cloudflare deploy",
     "nbr:check": "node scripts/nbr-audit.mjs",
-    "nbr:check:ci": "node scripts/nbr-audit.mjs --require-build"
+    "nbr:check:ci": "node scripts/nbr-audit.mjs --require-build",
+    "deploy:check": "node scripts/deploy-check.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
