@@ -19,6 +19,9 @@ export async function POST(request: Request) {
     }
 
     if (!isDbConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json({ error: "Database not configured." }, { status: 503 });
+      }
       return NextResponse.json({
         ok: true,
         organizerId: parsed.data.organizerId,

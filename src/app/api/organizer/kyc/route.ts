@@ -48,6 +48,25 @@ export async function POST(request: Request) {
     }
 
     const db = getDb();
+    const [existingOrg] = await db
+      .select({ id: organizers.id, kycStatus: organizers.kycStatus })
+      .from(organizers)
+      .where(eq(organizers.ownerUserId, user.id))
+      .limit(1);
+
+    if (existingOrg?.kycStatus === "suspended") {
+      return NextResponse.json(
+        { error: "Your organizer account is suspended. Contact support." },
+        { status: 403 }
+      );
+    }
+    if (existingOrg?.kycStatus === "verified") {
+      return NextResponse.json(
+        { error: "Your organizer profile is already KYC verified." },
+        { status: 409 }
+      );
+    }
+
     const [city] = await db
       .select({ id: cities.id })
       .from(cities)
