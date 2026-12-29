@@ -94,7 +94,7 @@ export default function EventRegisterPage(props: {
           eventSlug: event.slug,
           categoryId: selectedCategory.id,
           quantity,
-          addonsTotalPaise,
+          addonIds: selectedAddonIds,
           couponCode: couponCode.trim() || undefined,
           buyerEmail,
           buyerPhone,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq, sql } from "drizzle-orm";
-import { checkoutHolds, eventCategories, getDb, orders } from "@/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { checkoutHolds, coupons, eventAddons, eventCategories, getDb, orders } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
 import { getEventBySlug } from "@/lib/catalog";
 import { generateRegistrationCode, signQrPass } from "@/lib/crypto";
@@ -13,7 +13,7 @@ const HoldRequestSchema = z.object({
   eventSlug: z.string().min(1),
   categoryId: z.string().min(1),
   quantity: z.number().int().min(1).max(10),
-  addonsTotalPaise: z.number().int().min(0).default(0),
+  addonIds: z.array(z.string().min(1)).max(20).default([]),
   couponCode: z.string().trim().max(40).optional(),
   buyerEmail: z.string().trim().email().transform((v) => v.toLowerCase()),
   buyerPhone: z.string().trim().min(10).max(15),
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       eventSlug,
       categoryId,
       quantity,
-      addonsTotalPaise,
+      addonIds,
       couponCode,
       buyerEmail,
       buyerPhone,
@@ -61,18 +61,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: turnstile.error }, { status: 403 });
     }
 
-    const catalogEvent = getEventBySlug(eventSlug);
-    const catalogCat = catalogEvent?.categories.find((c) => c.id === categoryId);
-
-    // Demo/coupon support (e.g. DOON10 = 10% off, UPES100 = 100% off)
-    const demoCoupon =
-      couponCode?.toUpperCase() === "DOON10"
-        ? { discountType: "percent" as const, value: 10 }
-        : couponCode?.toUpperCase() === "UPES100"
-          ? { discountType: "percent" as const, value: 100 }
-          : null;
-
     if (!isDbConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json({ error: "Database not configured." }, { status: 503 });
+      }
+      const catalogEvent = getEventBySlug(eventSlug);
+      const catalogCat = catalogEvent?.categories.find((c) => c.id === categoryId);
       if (!catalogEvent || !catalogCat) {
         return NextResponse.json({ error: "Event or category not found." }, { status: 404 });
       }
@@ -84,13 +78,27 @@ export async function POST(request: Request) {
         );
       }
 
+      // Compute add-ons strictly server-side from catalog
+      const uniqueAddonIds = new Set(addonIds);
+      const serverAddonsPaise = catalogEvent.addons
+        .filter((a) => uniqueAddonIds.has(a.id))
+        .reduce((sum, a) => sum + a.pricePaise, 0);
+
+      // Demo coupons allowed strictly in non-production dev mode
+      const devCoupon =
+        couponCode?.toUpperCase() === "DOON10"
+          ? { discountType: "percent" as const, value: 10 }
+          : couponCode?.toUpperCase() === "UPES100"
+            ? { discountType: "percent" as const, value: 100 }
+            : null;
+
       const pricing = calculateOrderPricing({
         unitPricePaise: catalogCat.pricePaise,
         earlyBirdPricePaise: catalogCat.earlyBirdPricePaise,
         earlyBirdEndsAt: catalogCat.earlyBirdEndsAt ? new Date(catalogCat.earlyBirdEndsAt) : null,
         quantity,
-        addonsTotalPaise,
-        coupon: demoCoupon,
+        addonsTotalPaise: serverAddonsPaise,
+        coupon: devCoupon,
       });
 
       const holdExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -133,7 +141,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // Production PostgreSQL atomic slot lock via conditional UPDATE
+    // Production PostgreSQL atomic slot lock + server-computed add-ons & DB coupon validation
     const db = getDb();
     const locked = await db
       .update(eventCategories)
@@ -157,13 +165,52 @@ export async function POST(request: Request) {
     }
 
     const cat = locked[0];
+
+    // Server-side add-on price lookup from DB (never trust client-supplied totals)
+    let serverAddonsPaise = 0;
+    if (addonIds.length > 0) {
+      const dbAddons = await db
+        .select({ pricePaise: eventAddons.pricePaise })
+        .from(eventAddons)
+        .where(
+          and(
+            eq(eventAddons.eventId, cat.eventId),
+            eq(eventAddons.isActive, true),
+            inArray(eventAddons.id, addonIds)
+          )
+        );
+      serverAddonsPaise = dbAddons.reduce((sum, a) => sum + a.pricePaise, 0);
+    }
+
+    // Server-side coupon validation from DB (zero hardcoded demo coupons in production)
+    let validCoupon: { id: string; discountType: "percent" | "flat_paise"; value: number } | null =
+      null;
+    if (couponCode) {
+      const [cRow] = await db
+        .select()
+        .from(coupons)
+        .where(
+          and(
+            eq(coupons.eventId, cat.eventId),
+            eq(coupons.code, couponCode.toUpperCase()),
+            eq(coupons.isActive, true)
+          )
+        )
+        .limit(1);
+
+      const notExpired = !cRow?.validUntil || cRow.validUntil.getTime() > Date.now();
+      if (cRow && notExpired && cRow.usedCount < cRow.maxUses) {
+        validCoupon = { id: cRow.id, discountType: cRow.discountType, value: cRow.value };
+      }
+    }
+
     const pricing = calculateOrderPricing({
       unitPricePaise: cat.pricePaise,
       earlyBirdPricePaise: cat.earlyBirdPricePaise,
       earlyBirdEndsAt: cat.earlyBirdEndsAt,
       quantity,
-      addonsTotalPaise,
-      coupon: demoCoupon,
+      addonsTotalPaise: serverAddonsPaise,
+      coupon: validCoupon,
     });
 
     const holdExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -175,6 +222,7 @@ export async function POST(request: Request) {
         quantity,
         unitPricePaise: pricing.effectiveUnitPricePaise,
         addonsTotalPaise: pricing.addonsPaise,
+        couponId: validCoupon?.id ?? null,
         expiresAt: holdExpiresAt,
       })
       .returning();
