@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { formatInr } from "@/lib/pricing";
@@ -84,13 +85,13 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
             </form>
 
             <div id="verify" className="mt-4">
-              <a
-                href="#weekend"
+              <Link
+                href="/verify"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-accent transition-colors hover:text-accent-hover hover:underline"
               >
                 <span>Lost your ticket? Find your QR pass</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-              </a>
+              </Link>
             </div>
           </div>
 
@@ -107,13 +108,13 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
                 <span className="text-ink-muted">
                   FEATURED · DOON VALLEY 10K · SUN 6:00 AM
                 </span>
-                <a
-                  href="#weekend"
+                <Link
+                  href="/events/dehradun-foothills-half-marathon"
                   className="inline-flex items-center gap-1 font-medium text-accent hover:text-accent-hover"
                 >
                   <span>14 SPOTS LEFT · ₹499</span>
                   <ArrowRight className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-                </a>
+                </Link>
               </figcaption>
             </figure>
           </div>
@@ -191,8 +192,9 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
         ) : (
           <div className="mt-7 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((event) => (
-              <article
+              <Link
                 key={event.id}
+                href={`/events/${event.slug}`}
                 className="group flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-[var(--shadow-card)] transition-transform duration-200 hover:-translate-y-0.5"
               >
                 <div className="overflow-hidden border-b border-hairline bg-subtle">
@@ -220,7 +222,7 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
                     <span className="text-ink-muted">{event.scheduleMeta}</span>
                   </div>
 
-                  <h3 className="mt-2 font-display text-lg font-bold tracking-[-0.015em] text-ink">
+                  <h3 className="mt-2 font-display text-lg font-bold tracking-[-0.015em] text-ink group-hover:text-accent">
                     {event.title}
                   </h3>
 
@@ -235,7 +237,7 @@ export function WeekendDiscovery({ events }: WeekendDiscoveryProps) {
                     </span>
                   </div>
                 </div>
-              </article>
+              </Link>
             ))}
           </div>
         )}

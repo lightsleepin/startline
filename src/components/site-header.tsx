@@ -6,10 +6,10 @@ import { ChevronDown, Menu, X } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 
 const NAV_LINKS = [
-  { href: "/#weekend", label: "Events" },
-  { href: "/#weekend", label: "Run Clubs" },
-  { href: "/#verify", label: "Results" },
-  { href: "/#organizers", label: "For Organizers" },
+  { href: "/events", label: "Events" },
+  { href: "/clubs", label: "Run Clubs" },
+  { href: "/verify", label: "Results" },
+  { href: "/pricing", label: "For Organizers" },
 ];
 
 export function SiteHeader() {
@@ -28,14 +28,14 @@ export function SiteHeader() {
           <span aria-hidden="true" className="text-base font-semibold text-accent">
             /
           </span>
-          <button
-            type="button"
+          <Link
+            href="/events"
             aria-label="Current launch city: Dehradun"
             className="inline-flex items-center gap-1 text-sm font-medium text-ink-muted transition-colors hover:text-ink"
           >
             <span>Dehradun</span>
             <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
+          </Link>
         </div>
 
         <nav aria-label="Primary" className="hidden items-center gap-7 md:flex">
@@ -53,19 +53,19 @@ export function SiteHeader() {
         <div className="hidden items-center gap-3 md:flex">
           <ThemeToggle />
           <Link
-            href="/#verify"
+            href="/verify"
             className="px-2.5 py-2 text-sm font-medium text-ink-muted transition-colors hover:text-ink"
           >
             Find Pass
           </Link>
           <Link
-            href="/#organizers"
+            href="/login"
             className="px-2.5 py-2 text-sm font-medium text-ink-muted transition-colors hover:text-ink"
           >
             Sign in
           </Link>
           <Link
-            href="/#organizers"
+            href="/dashboard/organizer"
             className="inline-flex h-9 items-center rounded-lg bg-ink px-4 text-sm font-semibold text-ink-inverse transition-opacity hover:opacity-90"
           >
             Host an Event
@@ -105,14 +105,14 @@ export function SiteHeader() {
             ))}
             <div className="mt-2 flex items-center gap-3 border-t border-hairline pt-3">
               <Link
-                href="/#verify"
+                href="/verify"
                 onClick={() => setMobileOpen(false)}
                 className="flex-1 rounded-lg border border-hairline px-3 py-2 text-center text-sm font-medium text-ink"
               >
                 Find Pass
               </Link>
               <Link
-                href="/#organizers"
+                href="/dashboard/organizer"
                 onClick={() => setMobileOpen(false)}
                 className="flex-1 rounded-lg bg-ink px-3 py-2 text-center text-sm font-semibold text-ink-inverse"
               >
