@@ -2,21 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { events, getDb, registrations, registrationTransfers } from "@/db";
-import { isDbConfigured } from "@/lib/auth";
-import { generateRegistrationCode, signQrPass } from "@/lib/crypto";
+import { getCurrentUser, isDbConfigured } from "@/lib/auth";
+import { escapeHtml, generateRegistrationCode, signQrPass } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
 
 const TransferSchema = z.object({
-  registrationCode: z.string().trim().min(4),
+  registrationCode: z.string().trim().min(4).max(24),
   transferType: z.enum(["bib_transfer", "category_switch"]),
-  newParticipantName: z.string().trim().min(2).optional(),
+  newParticipantName: z.string().trim().min(2).max(120).optional(),
   newParticipantEmail: z.string().trim().email().transform((v) => v.toLowerCase()).optional(),
-  newCategoryId: z.string().optional(),
+  newCategoryId: z.string().uuid().optional(),
 });
 
 /**
- * Self-serve BIB transfer & category switch with instant old-QR revocation.
- * Disallowed past transfer cutoff or after expo check-in.
+ * Self-serve BIB transfer & category switch with strict owner authentication
+ * and instant old-QR HMAC revocation.
  */
 export async function POST(request: Request) {
   try {
@@ -29,6 +29,9 @@ export async function POST(request: Request) {
     const qrSecret = process.env.QR_HMAC_SECRET ?? "dev-startline-qr-secret";
 
     if (!isDbConfigured()) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json({ error: "Database not configured." }, { status: 503 });
+      }
       const newCode = generateRegistrationCode("SL");
       const newQrHmac = await signQrPass(qrSecret, {
         registrationCode: newCode,
@@ -44,12 +47,18 @@ export async function POST(request: Request) {
       });
     }
 
+    // Strict authentication required before modifying any registration
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Sign in with your registered email OTP before transferring a pass." },
+        { status: 401 }
+      );
+    }
+
     const db = getDb();
     const rows = await db
-      .select({
-        reg: registrations,
-        event: events,
-      })
+      .select({ reg: registrations, event: events })
       .from(registrations)
       .innerJoin(events, eq(registrations.eventId, events.id))
       .where(eq(registrations.registrationCode, parsed.data.registrationCode.toUpperCase()))
@@ -60,6 +69,17 @@ export async function POST(request: Request) {
     }
 
     const { reg, event } = rows[0];
+    const isOwner =
+      reg.userId === user.id ||
+      reg.participantEmail.toLowerCase() === user.email.toLowerCase() ||
+      user.role === "admin";
+    if (!isOwner) {
+      return NextResponse.json(
+        { error: "You are not authorized to transfer this registration." },
+        { status: 403 }
+      );
+    }
+
     if (!event.allowSelfTransfer) {
       return NextResponse.json({ error: "Transfers are disabled for this event." }, { status: 403 });
     }
@@ -108,10 +128,14 @@ export async function POST(request: Request) {
       oldQrHmacRevoked: reg.qrHmac,
     });
 
+    const safeEventTitle = escapeHtml(event.title);
     await sendEmail({
-      to: [reg.participantEmail, ...(parsed.data.newParticipantEmail ? [parsed.data.newParticipantEmail] : [])],
+      to: [
+        reg.participantEmail,
+        ...(parsed.data.newParticipantEmail ? [parsed.data.newParticipantEmail] : []),
+      ],
       subject: `Startline Pass Updated — New Code ${newCode}`,
-      html: `<p>Your registration for <strong>${event.title}</strong> has been updated. Previous code ${reg.registrationCode} is now revoked. New code: <strong>${newCode}</strong>.</p>`,
+      html: `<p>Your registration for <strong>${safeEventTitle}</strong> has been updated. Previous code ${escapeHtml(reg.registrationCode)} is now revoked. New code: <strong>${escapeHtml(newCode)}</strong>.</p>`,
     }).catch(() => {});
 
     return NextResponse.json({ ok: true, newRegistrationCode: newCode });

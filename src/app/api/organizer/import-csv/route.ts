@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getCurrentUser, isDbConfigured } from "@/lib/auth";
 import { parseParticipantCsv } from "@/lib/csv";
 
 const ImportCsvSchema = z.object({
@@ -8,6 +9,12 @@ const ImportCsvSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (isDbConfigured() || process.env.NODE_ENV === "production") {
+      const user = await getCurrentUser();
+      if (!user || (user.role !== "organizer" && user.role !== "admin")) {
+        return NextResponse.json({ error: "Organizer authentication required." }, { status: 403 });
+      }
+    }
     const body = await request.json();
     const parsed = ImportCsvSchema.safeParse(body);
     if (!parsed.success) {

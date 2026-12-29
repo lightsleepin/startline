@@ -2,15 +2,21 @@ import { NextResponse } from "next/server";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { checkoutHolds, eventCategories, getDb } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
+import { timingSafeEqualStr } from "@/lib/crypto";
 
 /**
  * Cloudflare Cron maintenance endpoint (runs every 2 minutes via wrangler.jsonc).
- * Releases expired 10-minute checkout holds atomically so abandoned carts never lock capacity.
+ * Fail-closed: always requires CRON_SECRET in production with constant-time Bearer comparison.
  */
 export async function POST(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
-  const auth = request.headers.get("authorization");
-  if (cronSecret && auth !== `Bearer ${cronSecret}`) {
+  const auth = request.headers.get("authorization") ?? "";
+
+  if (process.env.NODE_ENV === "production" && !cronSecret) {
+    return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
+  }
+
+  if (cronSecret && !timingSafeEqualStr(auth, `Bearer ${cronSecret}`)) {
     return NextResponse.json({ error: "Unauthorized cron trigger." }, { status: 401 });
   }
 

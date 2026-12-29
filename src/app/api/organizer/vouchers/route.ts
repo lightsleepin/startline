@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { coupons, getDb } from "@/db";
+import { eq } from "drizzle-orm";
+import { coupons, events, getDb, organizers } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
 import { generateVoucherBatch } from "@/lib/csv";
 
@@ -29,12 +30,33 @@ export async function POST(request: Request) {
       count: parsed.data.count,
     });
 
-    if (isDbConfigured() && parsed.data.eventId) {
+    if (isDbConfigured() || process.env.NODE_ENV === "production") {
       const user = await getCurrentUser();
-      if (!user) {
-        return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+      if (!user || (user.role !== "organizer" && user.role !== "admin")) {
+        return NextResponse.json({ error: "Organizer authentication required." }, { status: 403 });
       }
+      if (!parsed.data.eventId) {
+        return NextResponse.json({ error: "eventId is required." }, { status: 400 });
+      }
+
       const db = getDb();
+      const [eventRow] = await db
+        .select({ ownerUserId: organizers.ownerUserId })
+        .from(events)
+        .innerJoin(organizers, eq(events.organizerId, organizers.id))
+        .where(eq(events.id, parsed.data.eventId))
+        .limit(1);
+
+      if (!eventRow) {
+        return NextResponse.json({ error: "Event not found." }, { status: 404 });
+      }
+      if (eventRow.ownerUserId !== user.id && user.role !== "admin") {
+        return NextResponse.json(
+          { error: "You do not have permission to generate vouchers for this event." },
+          { status: 403 }
+        );
+      }
+
       await db.insert(coupons).values(
         codes.map((code) => ({
           eventId: parsed.data.eventId!,
