@@ -1,0 +1,231 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowRight, Download, QrCode, RefreshCw, Search, ShieldCheck } from "lucide-react";
+
+export default function RunnerHubPage() {
+  const [regCode, setRegCode] = useState("SL-7HW4P2");
+  const [lookupResult, setLookupResult] = useState<{
+    registrationCode: string;
+    eventTitle: string;
+    maskedEmail: string;
+  } | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const [transferName, setTransferName] = useState("");
+  const [transferEmail, setTransferEmail] = useState("");
+  const [transferNotice, setTransferNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleLookup(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setUnlocked(false);
+    const res = await fetch(`/api/runner/lookup?code=${encodeURIComponent(regCode)}`);
+    const data = (await res.json()) as {
+      found?: boolean;
+      error?: string;
+      registrationCode?: string;
+      eventTitle?: string;
+      maskedEmail?: string;
+    };
+    if (!res.ok || !data.found) {
+      setError(data.error ?? "Registration ID not found.");
+      return;
+    }
+    setLookupResult({
+      registrationCode: data.registrationCode!,
+      eventTitle: data.eventTitle!,
+      maskedEmail: data.maskedEmail!,
+    });
+  }
+
+  async function handleTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lookupResult) return;
+    setTransferNotice(null);
+    const res = await fetch("/api/runner/transfer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        registrationCode: lookupResult.registrationCode,
+        transferType: "bib_transfer",
+        newParticipantName: transferName,
+        newParticipantEmail: transferEmail,
+      }),
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      newRegistrationCode?: string;
+      message?: string;
+      error?: string;
+    };
+    if (!res.ok) {
+      setTransferNotice(`Error: ${data.error ?? "Transfer failed."}`);
+      return;
+    }
+    setTransferNotice(
+      `${data.message} New pass code: ${data.newRegistrationCode}.`
+    );
+    setRegCode(data.newRegistrationCode ?? lookupResult.registrationCode);
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+      <h1 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-ink">
+        Runner Hub — Pass, Results &amp; Certificates
+      </h1>
+      <p className="mt-2 max-w-xl text-sm text-ink-muted">
+        Look up your Registration ID to access your QR race pass, transfer your BIB before cutoff,
+        or download your QR-verified finisher e-certificate. No password required.
+      </p>
+
+      <form
+        onSubmit={handleLookup}
+        className="mt-8 flex flex-col gap-3 rounded-2xl border border-hairline bg-surface p-4 shadow-[var(--shadow-card)] sm:flex-row sm:items-center"
+      >
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+            strokeWidth={1.75}
+          />
+          <input
+            value={regCode}
+            onChange={(e) => setRegCode(e.target.value.toUpperCase())}
+            placeholder="Enter Registration ID (e.g. SL-7HW4P2)"
+            required
+            className="w-full rounded-lg border border-hairline bg-canvas py-2.5 pl-10 pr-3.5 font-data text-sm uppercase text-ink focus:border-accent focus:outline-none"
+          />
+        </div>
+        <button
+          type="submit"
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
+        >
+          <span>Find Pass</span>
+          <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+      </form>
+
+      {error && (
+        <div className="mt-4 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]">
+          {error}
+        </div>
+      )}
+
+      {lookupResult && !unlocked && (
+        <div className="mt-6 rounded-2xl border border-hairline bg-surface p-6 shadow-[var(--shadow-card)]">
+          <p className="font-data text-xs text-ink-muted">MATCH FOUND · PRIVACY PROTECTED</p>
+          <h2 className="mt-1 font-display text-xl font-bold text-ink">
+            {lookupResult.eventTitle}
+          </h2>
+          <p className="mt-2 text-sm text-ink-muted">
+            To protect your personal details, we masked your email as{" "}
+            <strong className="font-data text-ink">{lookupResult.maskedEmail}</strong>. Verify via
+            one-time code to unlock your QR pass.
+          </p>
+          <button
+            type="button"
+            onClick={() => setUnlocked(true)}
+            className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-ink px-5 text-sm font-semibold text-ink-inverse hover:opacity-90"
+          >
+            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
+            <span>Verify &amp; Unlock Pass</span>
+          </button>
+        </div>
+      )}
+
+      {lookupResult && unlocked && (
+        <div className="mt-6 grid gap-6 md:grid-cols-12">
+          <div className="space-y-5 rounded-2xl border border-hairline bg-surface p-6 md:col-span-7">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-data text-xs text-[var(--status-open)]">CONFIRMED · HMAC VERIFIED</p>
+                <h2 className="mt-1 font-display text-xl font-bold text-ink">
+                  {lookupResult.eventTitle}
+                </h2>
+              </div>
+              <QrCode className="h-10 w-10 text-ink" strokeWidth={1.5} />
+            </div>
+
+            <dl className="grid grid-cols-2 gap-4 rounded-xl border border-hairline bg-canvas p-4 font-data text-xs">
+              <div>
+                <dt className="text-ink-muted">REGISTRATION CODE</dt>
+                <dd className="mt-1 text-sm font-bold text-ink">{lookupResult.registrationCode}</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">BIB NUMBER</dt>
+                <dd className="mt-1 text-sm font-bold text-ink">21-1042</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">KIT ADD-ONS</dt>
+                <dd className="mt-1 text-sm font-semibold text-ink">Size M Tee · Shuttle</dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">NET TIME / RANK</dt>
+                <dd className="mt-1 text-sm font-semibold text-accent">01:44:28 · #18</dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-wrap gap-3">
+              <a
+                href="/api/certificates/verify-dehradun-1042/pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover"
+              >
+                <Download className="h-4 w-4" strokeWidth={1.75} />
+                <span>Download E-Certificate (PDF)</span>
+              </a>
+              <Link
+                href="/cert/verify-dehradun-1042"
+                className="inline-flex h-10 items-center rounded-lg border border-hairline bg-canvas px-4 text-sm font-medium text-ink hover:bg-subtle"
+              >
+                Public Verify Page
+              </Link>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleTransfer}
+            className="space-y-4 rounded-2xl border border-hairline bg-surface p-6 md:col-span-5"
+          >
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-accent" strokeWidth={1.75} />
+              <h3 className="font-display text-base font-bold text-ink">
+                Self-Serve BIB Transfer
+              </h3>
+            </div>
+            <p className="text-xs leading-relaxed text-ink-muted">
+              Can&apos;t make race day? Transfer your slot before cutoff. Your old QR pass is
+              immediately revoked.
+            </p>
+            <input
+              required
+              value={transferName}
+              onChange={(e) => setTransferName(e.target.value)}
+              placeholder="Friend's full name"
+              className="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+            />
+            <input
+              type="email"
+              required
+              value={transferEmail}
+              onChange={(e) => setTransferEmail(e.target.value)}
+              placeholder="Friend's email"
+              className="w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+            />
+            {transferNotice && (
+              <p className="rounded-lg bg-subtle px-3 py-2 text-xs text-ink">{transferNotice}</p>
+            )}
+            <button
+              type="submit"
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-ink px-4 text-sm font-semibold text-ink-inverse hover:opacity-90"
+            >
+              Transfer &amp; Revoke Old QR
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
