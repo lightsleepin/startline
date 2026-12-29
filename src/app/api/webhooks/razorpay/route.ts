@@ -5,6 +5,7 @@ import { isDbConfigured } from "@/lib/auth";
 import { sha256Hex, verifyRazorpayWebhookSignature } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
 import { initiateRazorpayRefund } from "@/lib/razorpay";
+import { orderMachine } from "@/lib/state-machines";
 
 /**
  * Webhook-first idempotent Razorpay event processor with dead-letter alerting.
@@ -87,12 +88,21 @@ export async function POST(request: Request) {
         }
 
         if (order.status === "capacity_exceeded_refund_pending") {
+          orderMachine.assertTransition(order.status, "refunded");
           await initiateRazorpayRefund({
             paymentId: payment.id,
             amountPaise: payment.amount,
             notes: { reason: "capacity_exceeded_post_capture" },
           });
+          await db
+            .update(orders)
+            .set({
+              status: "refunded",
+              razorpayPaymentId: payment.id,
+            })
+            .where(eq(orders.id, order.id));
         } else {
+          orderMachine.assertTransition(order.status, "paid");
           await db
             .update(orders)
             .set({

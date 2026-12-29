@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { auditLogs, cities, getDb, organizers } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
 import { encryptAesGcm } from "@/lib/crypto";
+import { kycMachine } from "@/lib/state-machines";
 
 const KycSubmitSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -54,17 +55,21 @@ export async function POST(request: Request) {
       .where(eq(organizers.ownerUserId, user.id))
       .limit(1);
 
-    if (existingOrg?.kycStatus === "suspended") {
-      return NextResponse.json(
-        { error: "Your organizer account is suspended. Contact support." },
-        { status: 403 }
-      );
-    }
-    if (existingOrg?.kycStatus === "verified") {
-      return NextResponse.json(
-        { error: "Your organizer profile is already KYC verified." },
-        { status: 409 }
-      );
+    if (existingOrg) {
+      if (existingOrg.kycStatus === "suspended") {
+        return NextResponse.json(
+          { error: "Your organizer account is suspended. Contact support." },
+          { status: 403 }
+        );
+      }
+      if (!kycMachine.canTransition(existingOrg.kycStatus, "pending")) {
+        return NextResponse.json(
+          {
+            error: `Organizer profile in "${existingOrg.kycStatus}" state cannot submit new KYC.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const [city] = await db

@@ -5,6 +5,7 @@ import { events, getDb, registrations, registrationTransfers } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
 import { escapeHtml, generateRegistrationCode, signQrPass } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
+import { registrationMachine } from "@/lib/state-machines";
 
 const TransferSchema = z.object({
   registrationCode: z.string().trim().min(4).max(24),
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
         eventId: registrations.eventId,
         categoryId: registrations.categoryId,
         registrationCode: registrations.registrationCode,
+        status: registrations.status,
         participantName: registrations.participantName,
         participantEmail: registrations.participantEmail,
         qrHmac: registrations.qrHmac,
@@ -90,6 +92,15 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "You are not authorized to transfer this registration." },
         { status: 403 }
+      );
+    }
+
+    if (!registrationMachine.canTransition(row.status, "transferred")) {
+      return NextResponse.json(
+        {
+          error: `Registration in "${row.status}" state cannot be transferred.`,
+        },
+        { status: 409 }
       );
     }
 

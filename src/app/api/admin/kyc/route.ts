@@ -3,6 +3,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { auditLogs, getDb, organizers } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
+import { kycMachine } from "@/lib/state-machines";
 
 const AdminKycActionSchema = z.object({
   organizerId: z.string().uuid(),
@@ -35,6 +36,28 @@ export async function POST(request: Request) {
     }
 
     const db = getDb();
+    const [existing] = await db
+      .select({ id: organizers.id, kycStatus: organizers.kycStatus })
+      .from(organizers)
+      .where(eq(organizers.id, parsed.data.organizerId))
+      .limit(1);
+
+    if (!existing) {
+      return NextResponse.json({ error: "Organizer not found." }, { status: 404 });
+    }
+
+    if (
+      existing.kycStatus !== parsed.data.decision &&
+      !kycMachine.canTransition(existing.kycStatus, parsed.data.decision)
+    ) {
+      return NextResponse.json(
+        {
+          error: `Invalid KYC transition from "${existing.kycStatus}" to "${parsed.data.decision}".`,
+        },
+        { status: 409 }
+      );
+    }
+
     await db
       .update(organizers)
       .set({
@@ -49,7 +72,11 @@ export async function POST(request: Request) {
       action: `admin.kyc_${parsed.data.decision}`,
       entityType: "organizer",
       entityId: parsed.data.organizerId,
-      metaJson: { reason: parsed.data.reason ?? null },
+      metaJson: {
+        fromStatus: existing.kycStatus,
+        toStatus: parsed.data.decision,
+        reason: parsed.data.reason ?? null,
+      },
     });
 
     return NextResponse.json({ ok: true, kycStatus: parsed.data.decision });
