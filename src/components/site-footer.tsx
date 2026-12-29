@@ -25,17 +25,17 @@ export function SiteFooter() {
             </h2>
             <ul className="mt-3 space-y-2.5 text-sm text-ink">
               <li>
-                <Link href="/#weekend" className="hover:text-accent">
+                <Link href="/events" className="hover:text-accent">
                   Upcoming Events
                 </Link>
               </li>
               <li>
-                <Link href="/#weekend" className="hover:text-accent">
+                <Link href="/clubs" className="hover:text-accent">
                   Weekly Run Clubs
                 </Link>
               </li>
               <li>
-                <Link href="/#verify" className="hover:text-accent">
+                <Link href="/verify" className="hover:text-accent">
                   Find My QR Pass
                 </Link>
               </li>
@@ -48,18 +48,18 @@ export function SiteFooter() {
             </h2>
             <ul className="mt-3 space-y-2.5 text-sm text-ink">
               <li>
-                <Link href="/#organizers" className="hover:text-accent">
+                <Link href="/dashboard/organizer" className="hover:text-accent">
                   Host an Event or Club
                 </Link>
               </li>
               <li>
-                <Link href="/#organizers" className="hover:text-accent">
+                <Link href="/expo/dev-foothills-half" className="hover:text-accent">
                   Offline BIB Expo Check-In
                 </Link>
               </li>
               <li>
-                <Link href="/#organizers" className="hover:text-accent">
-                  Timing & E-Certificates
+                <Link href="/pricing" className="hover:text-accent">
+                  Pricing &amp; Settlements
                 </Link>
               </li>
             </ul>
@@ -67,11 +67,13 @@ export function SiteFooter() {
 
           <div>
             <h2 className="font-data text-xs font-medium uppercase tracking-wider text-ink-muted">
-              Trust & Legal
+              Trust &amp; Legal
             </h2>
             <ul className="mt-3 space-y-2.5 text-sm text-ink">
               <li>
-                <span className="text-ink-muted">DPDPA 2023 Compliant</span>
+                <Link href="/privacy" className="hover:text-accent">
+                  Privacy &amp; DPDPA 2023 Controls
+                </Link>
               </li>
               <li>
                 <span className="text-ink-muted">Razorpay UPI · Auto GST Invoices</span>
