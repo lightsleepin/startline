@@ -16,7 +16,9 @@
     "db:seed": "tsx src/db/seed.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare preview",
-    "cf:deploy": "opennextjs-cloudflare deploy"
+    "cf:deploy": "opennextjs-cloudflare deploy",
+    "nbr:check": "node scripts/nbr-audit.mjs",
+    "nbr:check:ci": "node scripts/nbr-audit.mjs --require-build"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
