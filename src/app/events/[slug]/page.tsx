@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { getEventBySlug } from "@/lib/catalog";
 import { formatInr } from "@/lib/pricing";
+import { GpxRouteCard } from "@/components/gpx-route-card";
 
 export async function generateMetadata(props: {
   params: Promise<{ slug: string }>;
@@ -168,6 +169,10 @@ export default async function EventDetailPage(props: {
             </p>
             <p className="mt-2 text-xs text-ink-muted">{event.venueAddress}</p>
           </section>
+
+          {(event.sportCategory === "Marathons" ||
+            event.sportCategory === "Run Clubs" ||
+            event.sportCategory === "Cycling") && <GpxRouteCard eventTitle={event.title} />}
         </div>
 
         {/* Right Sticky Conversion Sidebar */}
