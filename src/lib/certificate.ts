@@ -116,5 +116,5 @@ export async function generateCertificatePdf(input: CertificatePdfInput): Promis
     color: slate,
   });
 
-  return pdfDoc.save();
+  return pdfDoc.save({ useObjectStreams: true });
 }
