@@ -1,11 +1,16 @@
 "use client";
 
-import { use, useMemo, useState } from "react";
+import { use, useMemo, useReducer, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, CheckCircle2, QrCode, Share2, ShieldCheck } from "lucide-react";
 import { getEventBySlug } from "@/lib/catalog";
 import { calculateOrderPricing, formatInr } from "@/lib/pricing";
 import { cn } from "@/lib/cn";
+import {
+  checkoutFlowReducer,
+  checkoutStepNumber,
+  initialCheckoutFlowState,
+} from "@/lib/state-machines";
 
 export default function EventRegisterPage(props: {
   params: Promise<{ slug: string }>;
@@ -13,7 +18,7 @@ export default function EventRegisterPage(props: {
   const { slug } = use(props.params);
   const event = getEventBySlug(slug);
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [flow, dispatch] = useReducer(checkoutFlowReducer, initialCheckoutFlowState);
   const [selectedCatId, setSelectedCatId] = useState(event?.categories[0]?.id ?? "");
   const [quantity, setQuantity] = useState(1);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
@@ -25,14 +30,10 @@ export default function EventRegisterPage(props: {
   const [emergencyContact, setEmergencyContact] = useState("");
   const [waiverAccepted, setWaiverAccepted] = useState(false);
 
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<{
-    orderNumber: string;
-    registrationCode: string;
-    mode: string;
-    totalPaise: number;
-  } | null>(null);
+  const step = checkoutStepNumber(flow);
+  const submitting = flow.phase === "submitting_hold";
+  const activeError =
+    flow.phase === "selecting_category" || flow.phase === "entering_details" ? flow.error : null;
 
   const selectedCategory = event?.categories.find((c) => c.id === selectedCatId) ?? event?.categories[0];
 
@@ -83,9 +84,8 @@ export default function EventRegisterPage(props: {
 
   async function handleConfirmOrder(e: React.FormEvent) {
     e.preventDefault();
-    if (!event || !selectedCategory) return;
-    setError(null);
-    setSubmitting(true);
+    if (!event || !selectedCategory || flow.phase !== "entering_details") return;
+    dispatch({ type: "SUBMIT_HOLD" });
     try {
       const res = await fetch("/api/checkout/hold", {
         method: "POST",
@@ -117,20 +117,23 @@ export default function EventRegisterPage(props: {
         pricing?: { totalPaise: number };
       };
       if (!res.ok) {
-        setError(data.error ?? "Checkout failed.");
+        dispatch({ type: "HOLD_FAILED", error: data.error ?? "Checkout failed." });
         return;
       }
-      setConfirmation({
-        orderNumber: data.orderNumber ?? "ORD-CONFIRMED",
-        registrationCode: data.registrationCode ?? "SL-PASS01",
-        mode: data.mode ?? "instant_free_rsvp",
-        totalPaise: data.pricing?.totalPaise ?? 0,
+      dispatch({
+        type: "HOLD_CONFIRMED",
+        confirmation: {
+          orderNumber: data.orderNumber ?? "ORD-CONFIRMED",
+          registrationCode: data.registrationCode ?? "SL-PASS01",
+          mode: data.mode ?? "instant_free_rsvp",
+          totalPaise: data.pricing?.totalPaise ?? 0,
+        },
       });
-      setStep(3);
     } catch {
-      setError("Network error while locking your slot. Please try again.");
-    } finally {
-      setSubmitting(false);
+      dispatch({
+        type: "HOLD_FAILED",
+        error: "Network error while locking your slot. Please try again.",
+      });
     }
   }
 
@@ -144,9 +147,27 @@ export default function EventRegisterPage(props: {
         <span>Back to {event.title}</span>
       </Link>
 
-      <h1 className="mt-4 font-display text-3xl font-extrabold tracking-[-0.025em] text-ink">
-        Register for {event.title}
-      </h1>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl font-extrabold tracking-[-0.025em] text-ink">
+          Register for {event.title}
+        </h1>
+        <span
+          data-machine-phase={flow.phase}
+          className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1 font-data text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+        >
+          <span
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              flow.phase === "confirmed"
+                ? "bg-[var(--status-open)]"
+                : submitting
+                  ? "animate-pulse bg-accent"
+                  : "bg-accent"
+            )}
+          />
+          {flow.phase.replace("_", " ")}
+        </span>
+      </div>
 
       {/* 3-Step Indicator */}
       <ol className="mt-6 grid grid-cols-3 gap-3 font-data text-xs">
@@ -171,16 +192,16 @@ export default function EventRegisterPage(props: {
         ))}
       </ol>
 
-      {error && (
+      {activeError && (
         <div
           role="alert"
           className="mt-5 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]"
         >
-          {error}
+          {activeError}
         </div>
       )}
 
-      {step === 1 && (
+      {flow.phase === "selecting_category" && (
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           <div className="space-y-6 rounded-2xl border border-hairline bg-surface p-6 lg:col-span-7">
             <div>
@@ -314,7 +335,7 @@ export default function EventRegisterPage(props: {
 
             <button
               type="button"
-              onClick={() => setStep(2)}
+              onClick={() => dispatch({ type: "PROCEED_TO_DETAILS" })}
               className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
             >
               <span>Continue to Runner Info</span>
@@ -324,7 +345,7 @@ export default function EventRegisterPage(props: {
         </div>
       )}
 
-      {step === 2 && (
+      {(flow.phase === "entering_details" || flow.phase === "submitting_hold") && (
         <form
           onSubmit={handleConfirmOrder}
           className="mt-6 space-y-5 rounded-2xl border border-hairline bg-surface p-6 sm:p-8"
@@ -402,8 +423,9 @@ export default function EventRegisterPage(props: {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setStep(1)}
-              className="inline-flex h-10 items-center rounded-lg border border-hairline px-4 text-sm font-medium text-ink hover:bg-subtle"
+              disabled={submitting}
+              onClick={() => dispatch({ type: "BACK_TO_CATEGORY" })}
+              className="inline-flex h-10 items-center rounded-lg border border-hairline px-4 text-sm font-medium text-ink hover:bg-subtle disabled:opacity-60"
             >
               Back
             </button>
@@ -425,7 +447,7 @@ export default function EventRegisterPage(props: {
         </form>
       )}
 
-      {step === 3 && confirmation && (
+      {flow.phase === "confirmed" && (
         <div className="mt-6 space-y-6 rounded-2xl border border-hairline bg-surface p-6 sm:p-8">
           <div className="flex items-center gap-3 text-[var(--status-open)]">
             <CheckCircle2 className="h-6 w-6" strokeWidth={1.75} />
@@ -435,15 +457,15 @@ export default function EventRegisterPage(props: {
           <div className="grid gap-4 rounded-xl border border-hairline bg-canvas p-5 font-data text-sm sm:grid-cols-3">
             <div>
               <p className="text-xs text-ink-muted">REGISTRATION CODE</p>
-              <p className="mt-1 font-bold text-ink">{confirmation.registrationCode}</p>
+              <p className="mt-1 font-bold text-ink">{flow.confirmation.registrationCode}</p>
             </div>
             <div>
               <p className="text-xs text-ink-muted">ORDER NUMBER</p>
-              <p className="mt-1 font-bold text-ink">{confirmation.orderNumber}</p>
+              <p className="mt-1 font-bold text-ink">{flow.confirmation.orderNumber}</p>
             </div>
             <div>
               <p className="text-xs text-ink-muted">TOTAL</p>
-              <p className="mt-1 font-bold text-ink">{formatInr(confirmation.totalPaise)}</p>
+              <p className="mt-1 font-bold text-ink">{formatInr(flow.confirmation.totalPaise)}</p>
             </div>
           </div>
 
@@ -471,11 +493,11 @@ export default function EventRegisterPage(props: {
                   <span>Share on WhatsApp</span>
                 </a>
                 <a
-                  href={`/api/invoices/${confirmation.orderNumber}/pdf?name=${encodeURIComponent(
+                  href={`/api/invoices/${flow.confirmation.orderNumber}/pdf?name=${encodeURIComponent(
                     participantName
                   )}&email=${encodeURIComponent(buyerEmail)}&event=${encodeURIComponent(
                     event.title
-                  )}&category=${encodeURIComponent(selectedCategory.name)}&total=${confirmation.totalPaise}`}
+                  )}&category=${encodeURIComponent(selectedCategory.name)}&total=${flow.confirmation.totalPaise}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-9 items-center rounded-lg border border-hairline bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-subtle"
@@ -483,7 +505,7 @@ export default function EventRegisterPage(props: {
                   GST Invoice (PDF)
                 </a>
                 <Link
-                  href={`/verify?code=${confirmation.registrationCode}`}
+                  href={`/verify?code=${flow.confirmation.registrationCode}`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-4 text-xs font-semibold text-ink hover:bg-subtle"
                 >
                   <QrCode className="h-3.5 w-3.5" strokeWidth={1.75} />
