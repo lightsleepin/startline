@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import Link from "next/link";
 import {
   CalendarPlus,
@@ -11,8 +11,35 @@ import {
   Ticket,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import {
+  asyncActionReducer,
+  initialAsyncActionState,
+  type AsyncActionEvent,
+  type AsyncActionState,
+} from "@/lib/state-machines";
 
 type OrgTab = "builder" | "vouchers" | "csv" | "kyc";
+
+interface CsvImportSummary {
+  importedCount: number;
+  errorCount: number;
+  preview: { name: string; email: string; categoryName: string }[];
+}
+
+const textActionReducer = (
+  state: AsyncActionState<string>,
+  event: AsyncActionEvent<string>
+) => asyncActionReducer(state, event);
+
+const codesActionReducer = (
+  state: AsyncActionState<string[]>,
+  event: AsyncActionEvent<string[]>
+) => asyncActionReducer(state, event);
+
+const csvActionReducer = (
+  state: AsyncActionState<CsvImportSummary>,
+  event: AsyncActionEvent<CsvImportSummary>
+) => asyncActionReducer(state, event);
 
 export default function OrganizerDashboardPage() {
   const [activeTab, setActiveTab] = useState<OrgTab>("builder");
@@ -28,23 +55,28 @@ export default function OrganizerDashboardPage() {
   const [capacity, setCapacity] = useState("100");
   const [addonName, setAddonName] = useState("Post-Run Espresso & Banana Bread");
   const [addonPriceInr, setAddonPriceInr] = useState("199");
-  const [eventResult, setEventResult] = useState<string | null>(null);
+  const [eventAction, dispatchEvent] = useReducer(
+    textActionReducer,
+    initialAsyncActionState<string>()
+  );
 
   // Voucher Batch state
   const [voucherPrefix, setVoucherPrefix] = useState("UPES");
   const [voucherBatchLabel, setVoucherBatchLabel] = useState("UPES Dehradun Runners 2027");
   const [voucherCount, setVoucherCount] = useState("10");
-  const [generatedCodes, setGeneratedCodes] = useState<string[]>([]);
+  const [voucherAction, dispatchVoucher] = useReducer(
+    codesActionReducer,
+    initialAsyncActionState<string[]>()
+  );
 
   // CSV / Townscript Importer state
   const [csvText, setCsvText] = useState(
     "Attendee Name,Email Id,Phone Number,Ticket Name,T-Shirt Size\nAarav Negi,aarav@doon.in,9876543210,10K Timed Run,M\nMeera Rawat,meera@doon.in,9876543211,21K Half Marathon,S"
   );
-  const [csvResult, setCsvResult] = useState<{
-    importedCount: number;
-    errorCount: number;
-    preview: { name: string; email: string; categoryName: string }[];
-  } | null>(null);
+  const [csvAction, dispatchCsv] = useReducer(
+    csvActionReducer,
+    initialAsyncActionState<CsvImportSummary>()
+  );
 
   // KYC state
   const [orgName, setOrgName] = useState("Doon Runners Club");
@@ -54,118 +86,157 @@ export default function OrganizerDashboardPage() {
   const [accountNum, setAccountNum] = useState("50200012345678");
   const [supportEmail, setSupportEmail] = useState("hello@doonrunners.in");
   const [supportPhone, setSupportPhone] = useState("9876543210");
-  const [kycResult, setKycResult] = useState<string | null>(null);
+  const [kycAction, dispatchKyc] = useReducer(textActionReducer, initialAsyncActionState<string>());
 
   async function handleCreateEvent(e: React.FormEvent) {
     e.preventDefault();
-    setEventResult(null);
+    if (eventAction.phase === "submitting") return;
+    dispatchEvent({ type: "SUBMIT" });
     const startAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     const registrationClosesAt = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString();
 
-    const res = await fetch("/api/organizer/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        citySlug: "dehradun",
-        title,
-        slug,
-        sportType,
-        format,
-        startAt,
-        registrationClosesAt,
-        venueName,
-        publishNow: true,
-        categories: [
-          {
-            name: categoryName,
-            pricePaise: Math.round(Number(priceInr || 0) * 100),
-            capacity: Number(capacity || 100),
-          },
-        ],
-        addons: addonName.trim()
-          ? [
-              {
-                name: addonName.trim(),
-                pricePaise: Math.round(Number(addonPriceInr || 0) * 100),
-                showAtExpo: true,
-              },
-            ]
-          : [],
-      }),
-    });
-    const data = (await res.json()) as {
-      ok?: boolean;
-      status?: string;
-      slug?: string;
-      error?: string;
-      kycNotice?: string;
-    };
-    if (!res.ok) {
-      setEventResult(`Error: ${data.error ?? "Could not create event."}`);
-      return;
+    try {
+      const res = await fetch("/api/organizer/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          citySlug: "dehradun",
+          title,
+          slug,
+          sportType,
+          format,
+          startAt,
+          registrationClosesAt,
+          venueName,
+          publishNow: true,
+          categories: [
+            {
+              name: categoryName,
+              pricePaise: Math.round(Number(priceInr || 0) * 100),
+              capacity: Number(capacity || 100),
+            },
+          ],
+          addons: addonName.trim()
+            ? [
+                {
+                  name: addonName.trim(),
+                  pricePaise: Math.round(Number(addonPriceInr || 0) * 100),
+                  showAtExpo: true,
+                },
+              ]
+            : [],
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        status?: string;
+        slug?: string;
+        error?: string;
+        kycNotice?: string;
+      };
+      if (!res.ok) {
+        dispatchEvent({ type: "FAIL", error: data.error ?? "Could not create event." });
+        return;
+      }
+      dispatchEvent({
+        type: "SUCCEED",
+        data: `Saved "${data.slug}" as ${data.status?.toUpperCase()}.${data.kycNotice ? ` Note: ${data.kycNotice}` : ""}`,
+      });
+    } catch {
+      dispatchEvent({ type: "FAIL", error: "Network error while saving event." });
     }
-    setEventResult(
-      `Saved "${data.slug}" as ${data.status?.toUpperCase()}.${data.kycNotice ? ` Note: ${data.kycNotice}` : ""}`
-    );
   }
 
   async function handleGenerateVouchers(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/organizer/vouchers", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prefix: voucherPrefix,
-        batchLabel: voucherBatchLabel,
-        count: Number(voucherCount || 10),
-        discountType: "percent",
-        value: 100,
-      }),
-    });
-    const data = (await res.json()) as { codes?: string[] };
-    setGeneratedCodes(data.codes ?? []);
+    if (voucherAction.phase === "submitting") return;
+    dispatchVoucher({ type: "SUBMIT" });
+    try {
+      const res = await fetch("/api/organizer/vouchers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prefix: voucherPrefix,
+          batchLabel: voucherBatchLabel,
+          count: Number(voucherCount || 10),
+          discountType: "percent",
+          value: 100,
+        }),
+      });
+      const data = (await res.json()) as { codes?: string[]; error?: string };
+      if (!res.ok) {
+        dispatchVoucher({ type: "FAIL", error: data.error ?? "Unable to generate voucher batch." });
+        return;
+      }
+      dispatchVoucher({ type: "SUCCEED", data: data.codes ?? [] });
+    } catch {
+      dispatchVoucher({ type: "FAIL", error: "Network error while generating vouchers." });
+    }
   }
 
   async function handleImportCsv(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/organizer/import-csv", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csvText }),
-    });
-    const data = (await res.json()) as {
-      importedCount: number;
-      errorCount: number;
-      preview: { name: string; email: string; categoryName: string }[];
-    };
-    if (res.ok) setCsvResult(data);
+    if (csvAction.phase === "submitting") return;
+    dispatchCsv({ type: "SUBMIT" });
+    try {
+      const res = await fetch("/api/organizer/import-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText }),
+      });
+      const data = (await res.json()) as CsvImportSummary & { error?: string };
+      if (!res.ok) {
+        dispatchCsv({ type: "FAIL", error: data.error ?? "CSV validation failed." });
+        return;
+      }
+      dispatchCsv({ type: "SUCCEED", data });
+    } catch {
+      dispatchCsv({ type: "FAIL", error: "Network error while validating CSV." });
+    }
   }
 
   async function handleSubmitKyc(e: React.FormEvent) {
     e.preventDefault();
-    setKycResult(null);
-    const res = await fetch("/api/organizer/kyc", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: orgName,
-        slug: orgSlug,
-        type: "run_club",
-        citySlug: "dehradun",
-        panNumber: pan,
-        bankIfsc: ifsc,
-        bankAccountNumber: accountNum,
-        supportEmail,
-        supportPhone,
-      }),
-    });
-    const data = (await res.json()) as { kycStatus?: string; error?: string; message?: string };
-    setKycResult(
-      res.ok
-        ? data.message ?? `KYC status updated to ${data.kycStatus}.`
-        : `Error: ${data.error ?? "KYC submission failed."}`
-    );
+    if (kycAction.phase === "submitting") return;
+    dispatchKyc({ type: "SUBMIT" });
+    try {
+      const res = await fetch("/api/organizer/kyc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: orgName,
+          slug: orgSlug,
+          type: "run_club",
+          citySlug: "dehradun",
+          panNumber: pan,
+          bankIfsc: ifsc,
+          bankAccountNumber: accountNum,
+          supportEmail,
+          supportPhone,
+        }),
+      });
+      const data = (await res.json()) as { kycStatus?: string; error?: string; message?: string };
+      if (!res.ok) {
+        dispatchKyc({ type: "FAIL", error: data.error ?? "KYC submission failed." });
+        return;
+      }
+      dispatchKyc({
+        type: "SUCCEED",
+        data: data.message ?? `KYC status updated to ${data.kycStatus}.`,
+      });
+    } catch {
+      dispatchKyc({ type: "FAIL", error: "Network error while submitting KYC." });
+    }
   }
+
+  const activePhase =
+    activeTab === "builder"
+      ? eventAction.phase
+      : activeTab === "vouchers"
+        ? voucherAction.phase
+        : activeTab === "csv"
+          ? csvAction.phase
+          : kycAction.phase;
 
   const TABS: { id: OrgTab; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number }> }[] = [
     { id: "builder", label: "Event & Club Builder", icon: CalendarPlus },
@@ -186,7 +257,25 @@ export default function OrganizerDashboardPage() {
             expo rosters.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            data-machine-phase={activePhase}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-3 font-data text-[11px] font-semibold uppercase tracking-wide text-ink-muted"
+          >
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                activePhase === "succeeded"
+                  ? "bg-[var(--status-open)]"
+                  : activePhase === "failed"
+                    ? "bg-[var(--status-danger)]"
+                    : activePhase === "submitting"
+                      ? "animate-pulse bg-accent"
+                      : "bg-ink-muted"
+              )}
+            />
+            {activeTab} · {activePhase}
+          </span>
           <Link
             href="/expo/dev-foothills-half"
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3.5 text-sm font-medium text-ink hover:bg-subtle"
@@ -359,18 +448,32 @@ export default function OrganizerDashboardPage() {
               </div>
             </div>
 
-            {eventResult && (
-              <div className="rounded-lg border border-hairline bg-subtle px-4 py-3 text-sm text-ink">
-                {eventResult}
+            {eventAction.phase === "succeeded" && (
+              <div
+                role="status"
+                className="rounded-lg border border-[var(--status-open)]/30 bg-[var(--status-open)]/10 px-4 py-3 text-sm text-ink"
+              >
+                {eventAction.data}
+              </div>
+            )}
+            {eventAction.phase === "failed" && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]"
+              >
+                {eventAction.error}
               </div>
             )}
 
             <button
               type="submit"
-              className="inline-flex h-11 items-center gap-2 rounded-lg bg-ink px-5 text-sm font-semibold text-ink-inverse hover:opacity-90"
+              disabled={eventAction.phase === "submitting"}
+              className="inline-flex h-11 items-center gap-2 rounded-lg bg-ink px-5 text-sm font-semibold text-ink-inverse hover:opacity-90 disabled:opacity-60"
             >
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
-              <span>Save &amp; Publish Event</span>
+              <span>
+                {eventAction.phase === "submitting" ? "Saving & publishing..." : "Save & Publish Event"}
+              </span>
             </button>
           </form>
         )}
@@ -416,18 +519,28 @@ export default function OrganizerDashboardPage() {
             </div>
             <button
               type="submit"
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
+              disabled={voucherAction.phase === "submitting"}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
             >
-              Generate Voucher Batch
+              {voucherAction.phase === "submitting" ? "Generating codes..." : "Generate Voucher Batch"}
             </button>
 
-            {generatedCodes.length > 0 && (
+            {voucherAction.phase === "failed" && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]"
+              >
+                {voucherAction.error}
+              </div>
+            )}
+
+            {voucherAction.phase === "succeeded" && voucherAction.data.length > 0 && (
               <div className="rounded-xl border border-hairline bg-canvas p-4">
                 <p className="font-data text-xs font-medium uppercase text-ink-muted">
-                  Generated {generatedCodes.length} Single-Use Codes
+                  Generated {voucherAction.data.length} Single-Use Codes
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2 font-data text-xs text-ink sm:grid-cols-5">
-                  {generatedCodes.map((c) => (
+                  {voucherAction.data.map((c) => (
                     <span
                       key={c}
                       className="rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-center"
@@ -455,19 +568,29 @@ export default function OrganizerDashboardPage() {
             />
             <button
               type="submit"
-              className="inline-flex h-10 items-center rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover"
+              disabled={csvAction.phase === "submitting"}
+              className="inline-flex h-10 items-center rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
             >
-              Validate &amp; Preview CSV
+              {csvAction.phase === "submitting" ? "Validating CSV..." : "Validate & Preview CSV"}
             </button>
 
-            {csvResult && (
+            {csvAction.phase === "failed" && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]"
+              >
+                {csvAction.error}
+              </div>
+            )}
+
+            {csvAction.phase === "succeeded" && (
               <div className="rounded-xl border border-hairline bg-canvas p-4 text-sm">
                 <p className="font-semibold text-ink">
-                  Parsed {csvResult.importedCount} valid participant(s) ({csvResult.errorCount}{" "}
-                  error(s)).
+                  Parsed {csvAction.data.importedCount} valid participant(s) (
+                  {csvAction.data.errorCount} error(s)).
                 </p>
                 <ul className="mt-3 divide-y divide-hairline">
-                  {csvResult.preview.map((row) => (
+                  {csvAction.data.preview.map((row) => (
                     <li key={row.email} className="flex items-center justify-between py-2 text-xs">
                       <span className="font-medium text-ink">
                         {row.name} ({row.email})
@@ -554,17 +677,31 @@ export default function OrganizerDashboardPage() {
               </div>
             </div>
 
-            {kycResult && (
-              <div className="rounded-lg border border-hairline bg-subtle px-4 py-3 text-sm text-ink">
-                {kycResult}
+            {kycAction.phase === "succeeded" && (
+              <div
+                role="status"
+                className="rounded-lg border border-[var(--status-open)]/30 bg-[var(--status-open)]/10 px-4 py-3 text-sm text-ink"
+              >
+                {kycAction.data}
+              </div>
+            )}
+            {kycAction.phase === "failed" && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-sm text-[var(--status-danger)]"
+              >
+                {kycAction.error}
               </div>
             )}
 
             <button
               type="submit"
-              className="inline-flex h-11 items-center rounded-lg bg-ink px-5 text-sm font-semibold text-ink-inverse hover:opacity-90"
+              disabled={kycAction.phase === "submitting"}
+              className="inline-flex h-11 items-center rounded-lg bg-ink px-5 text-sm font-semibold text-ink-inverse hover:opacity-90 disabled:opacity-60"
             >
-              Submit KYC for Admin Verification
+              {kycAction.phase === "submitting"
+                ? "Submitting KYC..."
+                : "Submit KYC for Admin Verification"}
             </button>
           </form>
         )}

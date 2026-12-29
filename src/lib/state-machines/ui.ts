@@ -396,3 +396,81 @@ export function expoMachineReducer(
       };
   }
 }
+
+// ============================================================================
+// 14. Reusable Async Action & DPDPA Two-Step Erasure Machines
+// ============================================================================
+
+export type AsyncActionState<TData = string> =
+  | { phase: "idle" }
+  | { phase: "submitting"; pendingKey?: string }
+  | { phase: "succeeded"; data: TData }
+  | { phase: "failed"; error: string };
+
+export type AsyncActionEvent<TData = string> =
+  | { type: "SUBMIT"; pendingKey?: string }
+  | { type: "SUCCEED"; data: TData }
+  | { type: "FAIL"; error: string }
+  | { type: "RESET" };
+
+export function initialAsyncActionState<TData = string>(): AsyncActionState<TData> {
+  return { phase: "idle" };
+}
+
+export function asyncActionReducer<TData = string>(
+  state: AsyncActionState<TData>,
+  event: AsyncActionEvent<TData>
+): AsyncActionState<TData> {
+  switch (event.type) {
+    case "SUBMIT":
+      if (state.phase === "submitting") return state;
+      return { phase: "submitting", pendingKey: event.pendingKey };
+    case "SUCCEED":
+      if (state.phase !== "submitting") return state;
+      return { phase: "succeeded", data: event.data };
+    case "FAIL":
+      if (state.phase !== "submitting") return state;
+      return { phase: "failed", error: event.error };
+    case "RESET":
+      return { phase: "idle" };
+  }
+}
+
+export type ErasureFlowState =
+  | { phase: "idle" }
+  | { phase: "confirming" }
+  | { phase: "submitting" }
+  | { phase: "succeeded"; message: string }
+  | { phase: "failed"; error: string };
+
+export type ErasureFlowEvent =
+  | { type: "REQUEST_CONFIRM" }
+  | { type: "CANCEL" }
+  | { type: "CONFIRM_ERASE" }
+  | { type: "ERASE_SUCCEEDED"; message: string }
+  | { type: "ERASE_FAILED"; error: string };
+
+export const initialErasureFlowState: ErasureFlowState = { phase: "idle" };
+
+export function erasureFlowReducer(
+  state: ErasureFlowState,
+  event: ErasureFlowEvent
+): ErasureFlowState {
+  switch (event.type) {
+    case "REQUEST_CONFIRM":
+      if (state.phase !== "idle" && state.phase !== "failed") return state;
+      return { phase: "confirming" };
+    case "CANCEL":
+      if (state.phase !== "confirming") return state;
+      return { phase: "idle" };
+    case "CONFIRM_ERASE":
+      if (state.phase !== "confirming") return state;
+      return { phase: "submitting" };
+    case "ERASE_SUCCEEDED":
+      if (state.phase !== "submitting") return state;
+      return { phase: "succeeded", message: event.message };
+    case "ERASE_FAILED":
+      if (state.phase !== "submitting") return state;
+      return { phase: "failed", error: event.error };
+  }
+}
