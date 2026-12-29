@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, Globe2, ShieldAlert } from "lucide-react";
-import { SEED_CITIES } from "@/db/seed";
+import { SEED_CITIES } from "@/lib/cities";
 import { cn } from "@/lib/cn";
 
 interface CityRow {
