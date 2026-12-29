@@ -470,6 +470,18 @@ export default function EventRegisterPage(props: {
                   <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Share on WhatsApp</span>
                 </a>
+                <a
+                  href={`/api/invoices/${confirmation.orderNumber}/pdf?name=${encodeURIComponent(
+                    participantName
+                  )}&email=${encodeURIComponent(buyerEmail)}&event=${encodeURIComponent(
+                    event.title
+                  )}&category=${encodeURIComponent(selectedCategory.name)}&total=${confirmation.totalPaise}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center rounded-lg border border-hairline bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  GST Invoice (PDF)
+                </a>
                 <Link
                   href={`/verify?code=${confirmation.registrationCode}`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-4 text-xs font-semibold text-ink hover:bg-subtle"

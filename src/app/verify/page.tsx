@@ -209,6 +209,14 @@ export default function RunnerHubPage() {
                 <CalendarPlus className="h-4 w-4 text-accent" strokeWidth={1.75} />
                 <span>Add to Calendar (.ics)</span>
               </button>
+              <a
+                href="/api/invoices/ORD-7HW4P2/pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center rounded-lg border border-hairline bg-canvas px-3.5 text-sm font-medium text-ink hover:bg-subtle"
+              >
+                GST Invoice (PDF)
+              </a>
               <Link
                 href="/cert/verify-dehradun-1042"
                 className="inline-flex h-10 items-center rounded-lg border border-hairline bg-canvas px-3.5 text-sm font-medium text-ink hover:bg-subtle"
