@@ -22,13 +22,19 @@
 | **SA-10** | **Medium** | Missing HTTP security headers (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Permissions-Policy`) | `next.config.ts` | `810694f` |
 | **SA-11** | **Medium** | Missing rate limits on public lookup, waitlist, and timing correction endpoints | `/api/runner/lookup`, `/api/checkout/waitlist`, `/api/timing/correction` | `810694f` |
 | **SA-12** | **Medium** | `Content-Disposition` filename header injection, CSV Excel/DDE formula injection, and unbounded GPX XML size DoS | `src/lib/crypto.ts`, `src/lib/csv.ts`, `src/lib/gpx.ts` | `35eec02`, `810694f` |
+| **SA-13** | **High** | Single-use sponsor/college voucher replay (non-atomic `coupons.used_count` check never incremented on checkout or released on hold expiry) | `POST /api/checkout/hold`, `POST /api/cron/maintenance` | `8db815a` |
+| **SA-14** | **High** | Draft, cancelled, or closed-registration event checkout bypass if `categoryId` was supplied directly | `POST /api/checkout/hold` | `8db815a` |
+| **SA-15** | **High** | Razorpay webhook marked orders `paid` without verifying `payment.amount === order.totalPaise` and `currency === "INR"` | `POST /api/webhooks/razorpay` | `8db815a` |
+| **SA-16** | **High** | Missing CSRF `Origin` vs `Host` validation and JSON `Content-Type` enforcement on cookie-authenticated mutating `/api/*` routes | `src/middleware.ts` | `6252581` |
+| **SA-17** | **Medium** | Suspended organizers could bypass suspension by creating a second KYC profile; admin routes failed open when DB unconfigured in production | `POST /api/organizer/kyc`, `/api/admin/kyc`, `/api/admin/cities` | `6252581` |
+| **SA-18** | **Medium** | No edge request body size guard (`> 1 MB` → `413`) before JSON parsing on mutating API routes | `src/middleware.ts` | `6252581` |
 
 ---
 
 ## Verification Evidence
 - **TypeScript:** `npm run typecheck` — 0 errors.
-- **Automated Tests:** `npm test` — 5 test suites, 24/24 tests passing (including AES-256-GCM tamper detection, HTML escaping, filename header sanitization, CSV formula neutralization, and GPX 2 MB DoS guard in `src/lib/__tests__/security.test.ts`).
-- **Production Build:** `npm run build` — 32/32 routes compiled cleanly.
+- **Automated Tests:** `npm test` — 6 test suites, 32/32 tests passing (including AES-256-GCM tamper detection, HTML escaping, filename header sanitization, CSV formula neutralization, GPX 2 MB DoS guard, edge CSRF/Content-Type/size middleware guards in `src/lib/__tests__/security.test.ts`, and Neon wire-byte guardrails in `src/lib/__tests__/nbr-guard.test.ts`).
+- **Production Build & NBR Wire-Byte CI:** `npm run build && npm run nbr:check:ci` — all routes compiled cleanly and all byte budgets passing.
 
 ## Pre-Production Owner Checklist (External Controls)
 1. Set strong 64-char random secrets for `SESSION_SECRET`, `DATA_ENCRYPTION_KEY`, `QR_HMAC_SECRET`, and `CRON_SECRET` via `npx wrangler secret put`.

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { NextRequest } from "next/server";
 import {
   decryptAesGcm,
   encryptAesGcm,
@@ -7,6 +8,7 @@ import {
 } from "../crypto";
 import { sanitizeCsvCell } from "../csv";
 import { parseGpxXml } from "../gpx";
+import { middleware } from "../../middleware";
 
 describe("Security Audit Regression Tests", () => {
   it("encrypts and decrypts KYC PAN/bank JSON with AES-256-GCM and rejects tampered ciphertext", async () => {
@@ -53,5 +55,71 @@ describe("Security Audit Regression Tests", () => {
   it("rejects oversized GPX payloads above 2 MB to prevent Workers CPU/memory DoS", () => {
     const huge = "<gpx>" + "a".repeat(2 * 1024 * 1024 + 10) + "</gpx>";
     expect(() => parseGpxXml(huge)).toThrow(/exceeds maximum allowed size/i);
+  });
+
+  it("blocks cross-origin mutating API requests with 403 (SA-16 CSRF protection)", () => {
+    const req = new NextRequest("https://startline.in/api/runner/transfer", {
+      method: "POST",
+      headers: {
+        host: "startline.in",
+        origin: "https://evil.example",
+        "content-type": "application/json",
+        "content-length": "42",
+      },
+    });
+    const res = middleware(req);
+    expect(res.status).toBe(403);
+  });
+
+  it("blocks form-encoded mutating API requests with 415 (SA-16 Content-Type guard)", () => {
+    const req = new NextRequest("https://startline.in/api/organizer/broadcast", {
+      method: "POST",
+      headers: {
+        host: "startline.in",
+        origin: "https://startline.in",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": "64",
+      },
+    });
+    const res = middleware(req);
+    expect(res.status).toBe(415);
+  });
+
+  it("rejects mutating API payloads larger than 1 MB with 413 (SA-18 edge size guard)", () => {
+    const req = new NextRequest("https://startline.in/api/checkout/hold", {
+      method: "POST",
+      headers: {
+        host: "startline.in",
+        origin: "https://startline.in",
+        "content-type": "application/json",
+        "content-length": String(1024 * 1024 + 1),
+      },
+    });
+    const res = middleware(req);
+    expect(res.status).toBe(413);
+  });
+
+  it("exempts signed webhooks and cron endpoints from CSRF Origin checks while allowing valid same-origin JSON", () => {
+    const webhookReq = new NextRequest("https://startline.in/api/webhooks/razorpay", {
+      method: "POST",
+      headers: {
+        host: "startline.in",
+        origin: "https://api.razorpay.com",
+        "content-type": "application/json",
+        "content-length": "128",
+      },
+    });
+    expect(middleware(webhookReq).status).toBe(200);
+
+    const sameOriginReq = new NextRequest("https://startline.in/api/checkout/hold", {
+      method: "POST",
+      headers: {
+        host: "startline.in",
+        origin: "https://startline.in",
+        "content-type": "application/json",
+        "content-length": "128",
+      },
+    });
+    expect(middleware(sameOriginReq).status).toBe(200);
   });
 });
