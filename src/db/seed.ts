@@ -79,14 +79,12 @@ async function main() {
   const db = getDb();
   console.log("Seeding Startline cities (Dehradun active launch)...");
 
-  for (const city of SEED_CITIES) {
-    await db
-      .insert(cities)
-      .values(city)
-      .onConflictDoNothing({ target: cities.slug });
-  }
+  await db
+    .insert(cities)
+    .values([...SEED_CITIES])
+    .onConflictDoNothing({ target: cities.slug });
 
-  console.log(`Seeded ${SEED_CITIES.length} cities cleanly.`);
+  console.log(`Seeded ${SEED_CITIES.length} cities cleanly in 1 batched query.`);
 }
 
 if (require.main === module) {

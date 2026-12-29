@@ -18,12 +18,15 @@ export async function GET(
     const db = getDb();
     const rows = await db
       .select({
-        cert: certificates,
-        reg: registrations,
+        verifyHash: certificates.verifyHash,
+        participantName: registrations.participantName,
+        bibNumber: registrations.bibNumber,
+        registrationCode: registrations.registrationCode,
         eventTitle: events.title,
         eventStartAt: events.startAt,
         categoryName: eventCategories.name,
-        timing: timingResults,
+        netTimeMs: timingResults.netTimeMs,
+        overallRank: timingResults.overallRank,
       })
       .from(certificates)
       .innerJoin(registrations, eq(certificates.registrationId, registrations.id))
@@ -37,17 +40,17 @@ export async function GET(
       return NextResponse.json({ error: "Certificate not found." }, { status: 404 });
     }
 
-    const { cert, reg, eventTitle, eventStartAt, categoryName, timing } = rows[0];
+    const row = rows[0];
     const pdfBytes = await generateCertificatePdf({
-      participantName: reg.participantName,
-      eventName: eventTitle,
-      categoryName,
-      bibNumber: reg.bibNumber ?? reg.registrationCode,
-      finishTime: formatDurationMs(timing?.netTimeMs ?? null),
-      overallRank: timing?.overallRank ? `#${timing.overallRank} OVERALL` : "FINISHER",
-      eventDateIst: formatIstEventDate(eventStartAt),
+      participantName: row.participantName,
+      eventName: row.eventTitle,
+      categoryName: row.categoryName,
+      bibNumber: row.bibNumber ?? row.registrationCode,
+      finishTime: formatDurationMs(row.netTimeMs ?? null),
+      overallRank: row.overallRank ? `#${row.overallRank} OVERALL` : "FINISHER",
+      eventDateIst: formatIstEventDate(row.eventStartAt),
       city: "Dehradun",
-      verifyHash: cert.verifyHash,
+      verifyHash: row.verifyHash,
     });
 
     return new Response(Buffer.from(pdfBytes), {

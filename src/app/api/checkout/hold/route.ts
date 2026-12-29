@@ -155,7 +155,13 @@ export async function POST(request: Request) {
           sql`(${eventCategories.confirmedCount} + ${eventCategories.reservedCount} + ${quantity}) <= ${eventCategories.capacity}`
         )
       )
-      .returning();
+      .returning({
+        id: eventCategories.id,
+        eventId: eventCategories.eventId,
+        pricePaise: eventCategories.pricePaise,
+        earlyBirdPricePaise: eventCategories.earlyBirdPricePaise,
+        earlyBirdEndsAt: eventCategories.earlyBirdEndsAt,
+      });
 
     if (locked.length === 0) {
       return NextResponse.json(
@@ -187,7 +193,14 @@ export async function POST(request: Request) {
       null;
     if (couponCode) {
       const [cRow] = await db
-        .select()
+        .select({
+          id: coupons.id,
+          discountType: coupons.discountType,
+          value: coupons.value,
+          validUntil: coupons.validUntil,
+          usedCount: coupons.usedCount,
+          maxUses: coupons.maxUses,
+        })
         .from(coupons)
         .where(
           and(
@@ -225,7 +238,7 @@ export async function POST(request: Request) {
         couponId: validCoupon?.id ?? null,
         expiresAt: holdExpiresAt,
       })
-      .returning();
+      .returning({ id: checkoutHolds.id });
 
     const orderNumber = generateRegistrationCode("ORD");
     const rzpOrder =

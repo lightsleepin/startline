@@ -69,7 +69,11 @@ export async function POST(request: Request) {
 
     const db = getDb();
     const [tokenRow] = await db
-      .select()
+      .select({
+        id: otpTokens.id,
+        codeHash: otpTokens.codeHash,
+        attempts: otpTokens.attempts,
+      })
       .from(otpTokens)
       .where(
         and(
@@ -109,7 +113,16 @@ export async function POST(request: Request) {
       .set({ consumedAt: new Date() })
       .where(eq(otpTokens.id, tokenRow.id));
 
-    let [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    let [user] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        role: users.role,
+      })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
     if (!user) {
       const [created] = await db
         .insert(users)
@@ -118,7 +131,12 @@ export async function POST(request: Request) {
           name: name ?? email.split("@")[0],
           role,
         })
-        .returning();
+        .returning({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+        });
       user = created;
     }
 

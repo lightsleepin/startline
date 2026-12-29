@@ -58,7 +58,20 @@ export async function POST(request: Request) {
 
     const db = getDb();
     const rows = await db
-      .select({ reg: registrations, event: events })
+      .select({
+        regId: registrations.id,
+        userId: registrations.userId,
+        eventId: registrations.eventId,
+        categoryId: registrations.categoryId,
+        registrationCode: registrations.registrationCode,
+        participantName: registrations.participantName,
+        participantEmail: registrations.participantEmail,
+        qrHmac: registrations.qrHmac,
+        checkedInAt: registrations.checkedInAt,
+        eventTitle: events.title,
+        allowSelfTransfer: events.allowSelfTransfer,
+        transferCutoffAt: events.transferCutoffAt,
+      })
       .from(registrations)
       .innerJoin(events, eq(registrations.eventId, events.id))
       .where(eq(registrations.registrationCode, parsed.data.registrationCode.toUpperCase()))
@@ -68,10 +81,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Registration not found." }, { status: 404 });
     }
 
-    const { reg, event } = rows[0];
+    const row = rows[0];
     const isOwner =
-      reg.userId === user.id ||
-      reg.participantEmail.toLowerCase() === user.email.toLowerCase() ||
+      row.userId === user.id ||
+      row.participantEmail.toLowerCase() === user.email.toLowerCase() ||
       user.role === "admin";
     if (!isOwner) {
       return NextResponse.json(
@@ -80,13 +93,13 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!event.allowSelfTransfer) {
+    if (!row.allowSelfTransfer) {
       return NextResponse.json({ error: "Transfers are disabled for this event." }, { status: 403 });
     }
-    if (event.transferCutoffAt && new Date() > event.transferCutoffAt) {
+    if (row.transferCutoffAt && new Date() > row.transferCutoffAt) {
       return NextResponse.json({ error: "Transfer cutoff window has passed." }, { status: 403 });
     }
-    if (reg.checkedInAt) {
+    if (row.checkedInAt) {
       return NextResponse.json(
         { error: "Cannot transfer a registration after kit check-in." },
         { status: 409 }
@@ -94,10 +107,10 @@ export async function POST(request: Request) {
     }
 
     const newCode = generateRegistrationCode("SL");
-    const targetCategoryId = parsed.data.newCategoryId ?? reg.categoryId;
+    const targetCategoryId = parsed.data.newCategoryId ?? row.categoryId;
     const newQrHmac = await signQrPass(qrSecret, {
       registrationCode: newCode,
-      eventId: reg.eventId,
+      eventId: row.eventId,
       categoryId: targetCategoryId,
     });
 
@@ -106,36 +119,36 @@ export async function POST(request: Request) {
       .set({
         registrationCode: newCode,
         categoryId: targetCategoryId,
-        participantName: parsed.data.newParticipantName ?? reg.participantName,
-        participantEmail: parsed.data.newParticipantEmail ?? reg.participantEmail,
+        participantName: parsed.data.newParticipantName ?? row.participantName,
+        participantEmail: parsed.data.newParticipantEmail ?? row.participantEmail,
         qrHmac: newQrHmac,
       })
-      .where(eq(registrations.id, reg.id));
+      .where(eq(registrations.id, row.regId));
 
     await db.insert(registrationTransfers).values({
-      registrationId: reg.id,
+      registrationId: row.regId,
       transferType: parsed.data.transferType,
       fromJson: {
-        code: reg.registrationCode,
-        email: reg.participantEmail,
-        categoryId: reg.categoryId,
+        code: row.registrationCode,
+        email: row.participantEmail,
+        categoryId: row.categoryId,
       },
       toJson: {
         code: newCode,
-        email: parsed.data.newParticipantEmail ?? reg.participantEmail,
+        email: parsed.data.newParticipantEmail ?? row.participantEmail,
         categoryId: targetCategoryId,
       },
-      oldQrHmacRevoked: reg.qrHmac,
+      oldQrHmacRevoked: row.qrHmac,
     });
 
-    const safeEventTitle = escapeHtml(event.title);
+    const safeEventTitle = escapeHtml(row.eventTitle);
     await sendEmail({
       to: [
-        reg.participantEmail,
+        row.participantEmail,
         ...(parsed.data.newParticipantEmail ? [parsed.data.newParticipantEmail] : []),
       ],
       subject: `Startline Pass Updated — New Code ${newCode}`,
-      html: `<p>Your registration for <strong>${safeEventTitle}</strong> has been updated. Previous code ${escapeHtml(reg.registrationCode)} is now revoked. New code: <strong>${escapeHtml(newCode)}</strong>.</p>`,
+      html: `<p>Your registration for <strong>${safeEventTitle}</strong> has been updated. Previous code ${escapeHtml(row.registrationCode)} is now revoked. New code: <strong>${escapeHtml(newCode)}</strong>.</p>`,
     }).catch(() => {});
 
     return NextResponse.json({ ok: true, newRegistrationCode: newCode });

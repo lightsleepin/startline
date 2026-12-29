@@ -49,7 +49,7 @@ export async function POST(request: Request) {
 
     const db = getDb();
     const [city] = await db
-      .select()
+      .select({ id: cities.id })
       .from(cities)
       .where(eq(cities.slug, parsed.data.citySlug))
       .limit(1);
@@ -90,14 +90,18 @@ export async function POST(request: Request) {
         supportPhone: parsed.data.supportPhone,
         bio: parsed.data.bio || null,
       })
-      .returning();
+      .returning({
+        id: organizers.id,
+        slug: organizers.slug,
+        kycStatus: organizers.kycStatus,
+      });
 
     await db.insert(auditLogs).values({
       actorUserId: user.id,
       action: "organizer.kyc_submitted",
       entityType: "organizer",
       entityId: org.id,
-      metaJson: { slug: org.slug, citySlug: city.slug },
+      metaJson: { slug: org.slug, citySlug: parsed.data.citySlug },
     });
 
     return NextResponse.json({ ok: true, organizerId: org.id, kycStatus: org.kycStatus });

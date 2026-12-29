@@ -22,7 +22,19 @@ export async function GET(
     const db = getDb();
     const rows = await db
       .select({
-        order: orders,
+        orderNumber: orders.orderNumber,
+        gstInvoiceNumber: orders.gstInvoiceNumber,
+        buyerUserId: orders.buyerUserId,
+        buyerEmail: orders.buyerEmail,
+        subtotalPaise: orders.subtotalPaise,
+        addonsPaise: orders.addonsPaise,
+        discountPaise: orders.discountPaise,
+        platformFeePaise: orders.platformFeePaise,
+        gstPaise: orders.gstPaise,
+        totalPaise: orders.totalPaise,
+        razorpayPaymentId: orders.razorpayPaymentId,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
         eventTitle: events.title,
         organizerName: organizers.name,
         ownerUserId: organizers.ownerUserId,
@@ -37,11 +49,11 @@ export async function GET(
       return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
     }
 
-    const { order, eventTitle, organizerName, ownerUserId } = rows[0];
+    const row = rows[0];
     const authorized =
-      order.buyerUserId === user.id ||
-      order.buyerEmail.toLowerCase() === user.email.toLowerCase() ||
-      ownerUserId === user.id ||
+      row.buyerUserId === user.id ||
+      row.buyerEmail.toLowerCase() === user.email.toLowerCase() ||
+      row.ownerUserId === user.id ||
       user.role === "admin";
 
     if (!authorized) {
@@ -49,22 +61,22 @@ export async function GET(
     }
 
     const pdfBytes = await generateGstInvoicePdf({
-      invoiceNumber: order.gstInvoiceNumber ?? `INV-${safeOrderNum}`,
-      orderNumber: order.orderNumber,
-      issuedDateIst: formatIstEventDate(order.paidAt ?? order.createdAt),
+      invoiceNumber: row.gstInvoiceNumber ?? `INV-${safeOrderNum}`,
+      orderNumber: row.orderNumber,
+      issuedDateIst: formatIstEventDate(row.paidAt ?? row.createdAt),
       buyerName: user.name,
-      buyerEmail: order.buyerEmail,
-      eventName: eventTitle,
+      buyerEmail: row.buyerEmail,
+      eventName: row.eventTitle,
       categoryName: "Event Registration",
-      organizerName,
+      organizerName: row.organizerName,
       placeOfSupply: "Uttarakhand (05)",
-      subtotalPaise: order.subtotalPaise,
-      addonsPaise: order.addonsPaise,
-      discountPaise: order.discountPaise,
-      platformFeePaise: order.platformFeePaise,
-      gstPaise: order.gstPaise,
-      totalPaise: order.totalPaise,
-      razorpayPaymentId: order.razorpayPaymentId ?? undefined,
+      subtotalPaise: row.subtotalPaise,
+      addonsPaise: row.addonsPaise,
+      discountPaise: row.discountPaise,
+      platformFeePaise: row.platformFeePaise,
+      gstPaise: row.gstPaise,
+      totalPaise: row.totalPaise,
+      razorpayPaymentId: row.razorpayPaymentId ?? undefined,
     });
 
     return new Response(Buffer.from(pdfBytes), {

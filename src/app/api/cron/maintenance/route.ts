@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { and, eq, lt, sql } from "drizzle-orm";
-import { checkoutHolds, eventCategories, getDb } from "@/db";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
 import { timingSafeEqualStr } from "@/lib/crypto";
 
 /**
  * Cloudflare Cron maintenance endpoint (runs every 2 minutes via wrangler.jsonc).
- * Fail-closed: always requires CRON_SECRET in production with constant-time Bearer comparison.
+ * Single-round-trip CTE atomically expires stale checkout holds and releases reserved capacity
+ * (replaces 1+N Neon HTTP round-trips with 1 query).
  */
 export async function POST(request: Request) {
   const cronSecret = process.env.CRON_SECRET;
@@ -25,20 +26,29 @@ export async function POST(request: Request) {
   }
 
   const db = getDb();
-  const expired = await db
-    .update(checkoutHolds)
-    .set({ status: "expired" })
-    .where(and(eq(checkoutHolds.status, "active"), lt(checkoutHolds.expiresAt, new Date())))
-    .returning();
+  const result = await db.execute(sql`
+    WITH expired AS (
+      UPDATE checkout_holds
+      SET status = 'expired'
+      WHERE status = 'active' AND expires_at < NOW()
+      RETURNING category_id, quantity
+    ),
+    agg AS (
+      SELECT category_id, SUM(quantity)::int AS qty
+      FROM expired
+      GROUP BY category_id
+    ),
+    upd AS (
+      UPDATE event_categories ec
+      SET reserved_count = GREATEST(0, ec.reserved_count - agg.qty)
+      FROM agg
+      WHERE ec.id = agg.category_id
+    )
+    SELECT COUNT(*)::int AS released_holds FROM expired
+  `);
 
-  for (const hold of expired) {
-    await db
-      .update(eventCategories)
-      .set({
-        reservedCount: sql`greatest(0, ${eventCategories.reservedCount} - ${hold.quantity})`,
-      })
-      .where(eq(eventCategories.id, hold.categoryId));
-  }
+  const rows = (result as unknown as { rows?: { released_holds?: number }[] }).rows;
+  const releasedHolds = Number(rows?.[0]?.released_holds ?? 0);
 
-  return NextResponse.json({ ok: true, releasedHolds: expired.length });
+  return NextResponse.json({ ok: true, releasedHolds });
 }

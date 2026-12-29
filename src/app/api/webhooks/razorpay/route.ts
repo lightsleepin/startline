@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, orders, webhookEvents } from "@/db";
 import { isDbConfigured } from "@/lib/auth";
-import { verifyRazorpayWebhookSignature } from "@/lib/crypto";
+import { sha256Hex, verifyRazorpayWebhookSignature } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
 import { initiateRazorpayRefund } from "@/lib/razorpay";
 
 /**
  * Webhook-first idempotent Razorpay event processor with dead-letter alerting.
- * Guarantees zero lost UPI bookings when runners close their browser after payment.
+ * Minimizes Neon wire bytes by storing compact ~150 B audit summaries instead of raw 2–5 KB payloads.
  */
 export async function POST(request: Request) {
   const rawBody = await request.text();
@@ -45,9 +45,16 @@ export async function POST(request: Request) {
   }
 
   const db = getDb();
+  const payloadSha256 = await sha256Hex(rawBody);
+  const compactSummary = {
+    event: eventType,
+    paymentId: payment?.id ?? null,
+    orderId: payment?.order_id ?? null,
+    amountPaise: payment?.amount ?? null,
+    payloadSha256,
+  };
 
   try {
-    // Idempotency guard: ignore already-processed webhook event IDs
     const existing = await db
       .select({ id: webhookEvents.id })
       .from(webhookEvents)
@@ -60,7 +67,11 @@ export async function POST(request: Request) {
 
     if (eventType === "payment.captured" && payment?.order_id && payment?.id) {
       const [order] = await db
-        .select()
+        .select({
+          id: orders.id,
+          status: orders.status,
+          totalPaise: orders.totalPaise,
+        })
         .from(orders)
         .where(eq(orders.razorpayOrderId, payment.order_id))
         .limit(1);
@@ -89,7 +100,7 @@ export async function POST(request: Request) {
       provider: "razorpay",
       externalId,
       eventType,
-      payloadJson: payload as Record<string, unknown>,
+      payloadJson: compactSummary,
       status: "processed",
     });
 
@@ -102,13 +113,12 @@ export async function POST(request: Request) {
         provider: "razorpay",
         externalId,
         eventType,
-        payloadJson: payload as Record<string, unknown>,
+        payloadJson: compactSummary,
         status: "failed_dead_letter",
         errorMessage: message,
       })
       .onConflictDoNothing();
 
-    // Dead-letter alert so zero paid bookings are ever silently lost
     await sendEmail({
       to: process.env.ADMIN_ALERT_EMAIL ?? "ops@startline.in",
       subject: `[CRITICAL] Startline Razorpay Webhook Dead-Letter: ${externalId}`,
