@@ -104,7 +104,7 @@ export async function POST(request: Request) {
 
     const db = getDb();
     const [org] = await db
-      .select()
+      .select({ id: organizers.id, kycStatus: organizers.kycStatus })
       .from(organizers)
       .where(eq(organizers.ownerUserId, user.id))
       .limit(1);
@@ -129,7 +129,7 @@ export async function POST(request: Request) {
     }
 
     const [city] = await db
-      .select()
+      .select({ id: cities.id })
       .from(cities)
       .where(eq(cities.slug, parsed.data.citySlug))
       .limit(1);
@@ -157,7 +157,7 @@ export async function POST(request: Request) {
         allowWaitlist: parsed.data.allowWaitlist,
         venueName: parsed.data.venueName,
       })
-      .returning();
+      .returning({ id: events.id, slug: events.slug });
 
     await db.insert(eventCategories).values(
       parsed.data.categories.map((cat, idx) => ({

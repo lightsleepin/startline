@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { events, getDb, organizers, registrations } from "@/db";
 import { getCurrentUser, isDbConfigured } from "@/lib/auth";
 import { sha256Hex, timingSafeEqualStr } from "@/lib/crypto";
@@ -21,7 +21,7 @@ const OfflineSyncSchema = z.object({
 
 /**
  * Idempotent offline BIB Expo check-in batch sync.
- * Authorized via either Organizer/Admin session OR event volunteer PIN header (X-Volunteer-Pin).
+ * Uses 2 batched Neon queries (1 inArray SELECT + 1 batched CASE UPDATE) instead of 1+2N round-trips.
  */
 export async function POST(
   request: Request,
@@ -80,47 +80,75 @@ export async function POST(
       );
     }
 
-    let synced = 0;
+    // Deduplicate scans by registration code (first scan timestamp wins)
+    const scanMap = new Map<string, { scannedAtIso: string; note: string | null }>();
+    for (const s of parsed.data.scans) {
+      const code = s.registrationCode.toUpperCase();
+      if (!scanMap.has(code)) {
+        scanMap.set(code, { scannedAtIso: s.scannedAtIso, note: s.note ?? null });
+      }
+    }
+    const codes = Array.from(scanMap.keys());
+
+    // Batch 1: Single narrowed SELECT for all scanned codes
+    const matched = await db
+      .select({
+        id: registrations.id,
+        registrationCode: registrations.registrationCode,
+        checkedInAt: registrations.checkedInAt,
+        checkedInBy: registrations.checkedInBy,
+      })
+      .from(registrations)
+      .where(
+        and(
+          eq(registrations.eventId, eventId),
+          inArray(registrations.registrationCode, codes)
+        )
+      );
+
     const conflicts: {
       registrationCode: string;
       alreadyCheckedInAt: string;
       checkedInBy: string | null;
     }[] = [];
+    const toUpdate: { id: string; scannedAtIso: string; note: string | null }[] = [];
 
-    for (const scan of parsed.data.scans) {
-      const [reg] = await db
-        .select()
-        .from(registrations)
-        .where(
-          and(
-            eq(registrations.eventId, eventId),
-            eq(registrations.registrationCode, scan.registrationCode.toUpperCase())
-          )
-        )
-        .limit(1);
-
-      if (!reg) continue;
+    for (const reg of matched) {
       if (reg.checkedInAt) {
         conflicts.push({
           registrationCode: reg.registrationCode,
           alreadyCheckedInAt: reg.checkedInAt.toISOString(),
           checkedInBy: reg.checkedInBy,
         });
-        continue;
+      } else {
+        const scan = scanMap.get(reg.registrationCode);
+        if (scan) toUpdate.push({ id: reg.id, ...scan });
       }
+    }
+
+    // Batch 2: Single CASE UPDATE for all non-conflicting registrations
+    if (toUpdate.length > 0) {
+      const ids = toUpdate.map((u) => u.id);
+      const checkedInCases = sql.join(
+        toUpdate.map((u) => sql`WHEN ${registrations.id} = ${u.id} THEN ${new Date(u.scannedAtIso)}::timestamptz`),
+        sql` `
+      );
+      const noteCases = sql.join(
+        toUpdate.map((u) => sql`WHEN ${registrations.id} = ${u.id} THEN ${u.note}`),
+        sql` `
+      );
 
       await db
         .update(registrations)
         .set({
-          checkedInAt: new Date(scan.scannedAtIso),
+          checkedInAt: sql`CASE ${checkedInCases} END`,
           checkedInBy: parsed.data.volunteerName,
-          checkinNote: scan.note ?? null,
+          checkinNote: sql`CASE ${noteCases} END`,
         })
-        .where(eq(registrations.id, reg.id));
-      synced++;
+        .where(and(inArray(registrations.id, ids), isNull(registrations.checkedInAt)));
     }
 
-    return NextResponse.json({ ok: true, synced, conflicts });
+    return NextResponse.json({ ok: true, synced: toUpdate.length, conflicts });
   } catch (err) {
     console.error("Expo sync error:", err);
     return NextResponse.json({ error: "Unable to sync check-ins." }, { status: 500 });

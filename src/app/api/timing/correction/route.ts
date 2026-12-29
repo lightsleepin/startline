@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     if (isDbConfigured()) {
       const db = getDb();
       const [reg] = await db
-        .select()
+        .select({ id: registrations.id })
         .from(registrations)
         .where(eq(registrations.bibNumber, parsed.data.bibNumber))
         .limit(1);
